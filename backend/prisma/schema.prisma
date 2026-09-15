@@ -1,0 +1,1062 @@
+// =============================================================================
+// CFAP - Cognitive Fluency Assessment Platform
+// Database Schema (Architecture Blueprint)
+// Ownership: SUPER_ADMIN > SCHOOL > ACADEMIC SESSION > TERM > CLASS > ARM >
+//            SUBJECT > EXAM > QUESTIONS > ATTEMPTS > ANSWER LOGS > COGNITIVE
+//            ANALYSIS > STUDENT HISTORY > REPORTS
+// Non-negotiables:
+//   - Questions belong to exams ONLY. No global question bank. Imports copy.
+//   - Subjects belong to classes (never global).
+//   - Non-super-admins only access records within their schoolId.
+//   - Analytics tables are fed by the scoring pipeline, never by exam-taking code.
+// =============================================================================
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum RoleCode {
+  SUPER_ADMIN
+  SCHOOL_ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum DifficultyLevel {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum AnswerKey {
+  A
+  B
+  C
+  D
+}
+
+enum ExamStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  ACTIVE
+  CLOSED
+  ARCHIVED
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum AttemptStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  TIMED_OUT
+  ABANDONED
+}
+
+enum AcademicSessionStatus {
+  UPCOMING
+  ACTIVE
+  COMPLETED
+}
+
+enum TermStatus {
+  UPCOMING
+  ACTIVE
+  COMPLETED
+}
+
+enum FluencyConfigStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum FluencyLevel {
+  LOW
+  MODERATE
+  HIGH
+  EXCEPTIONAL
+}
+
+enum InsightType {
+  STUDENT
+  CLASS
+  SCHOOL
+  EXAM
+  TERM
+}
+
+enum ReportType {
+  SCHOOL
+  CLASS
+  ARM
+  SUBJECT
+  EXAM
+  TEACHER
+  STUDENT
+}
+
+enum NotificationType {
+  SYSTEM
+  EXAM
+  RESULT
+  MESSAGE
+  ALERT
+}
+
+enum ScoringStrategyType {
+  MANUAL_LEGACY
+  TCFA_STANDARD
+  DYNAMIC_PERCENTAGE
+}
+
+enum StrategyVisibility {
+  HIDDEN
+  READ_ONLY
+  TEACHER_CONFIGURABLE
+  GLOBALLY_ENFORCED
+}
+
+enum GlobalPolicyMode {
+  ALLOW_TEACHER_CHOICE
+  ENFORCE_ONE_STRATEGY
+}
+
+// =============================================================================
+// SYSTEM & IDENTITY
+// =============================================================================
+
+model School {
+  id          String   @id @default(cuid())
+  name        String
+  code        String   @unique
+  address     String?
+  phone       String?
+  email       String?
+  logoUrl     String?
+  motto       String?
+  section     String?
+  isActive    Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy            User?               @relation("SchoolCreator", fields: [createdById], references: [id])
+  users                User[]
+  schoolUsers          SchoolUser[]
+  academicSessions     AcademicSession[]
+  terms                Term[]
+  classes              Class[]
+  subjects             Subject[]
+  students             Student[]
+  teachers             Teacher[]
+  exams                Exam[]
+  teacherAssignments   TeacherAssignment[]
+  studentClassHistories StudentClassHistory[]
+  progressHistories    StudentProgressHistory[]
+  termSummaries        StudentTermSummary[]
+  studentTimeline      StudentTimeline[]
+  insights             AiInsight[]
+  reports              Report[]
+  notifications        Notification[]
+  settings             SystemSetting[]
+  auditLogs            AuditLog[]
+  fluencyConfigs       CognitiveFluencyConfiguration[]
+  scoringPolicies      ScoringPolicy[]
+  apiKeys              ApiKey[]
+  webhookEndpoints     WebhookEndpoint[]
+
+  @@index([code])
+  @@index([isActive])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  code        RoleCode @unique
+  name        String
+  description String?
+  permissions Json     @default("[]")
+  isSystem    Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users User[]
+
+  @@index([code])
+}
+
+model User {
+  id                  String     @id @default(cuid())
+  schoolId            String?
+  roleId              String
+  firstName           String
+  lastName            String
+  email               String     @unique
+  phone               String?
+  username            String     @unique
+  passwordHash        String
+  avatarUrl           String?
+  admissionNumber     String?
+  dateOfBirth         DateTime?
+  gender              Gender?
+  isActive            Boolean    @default(true)
+  status              UserStatus @default(PENDING)
+  lastLoginAt         DateTime?
+  passwordChangedAt   DateTime?
+  failedLoginAttempts Int        @default(0)
+  lockedUntil         DateTime?
+  mustChangePassword  Boolean    @default(false)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  school       School?     @relation(fields: [schoolId], references: [id])
+  role         Role        @relation(fields: [roleId], references: [id])
+  schoolUsers  SchoolUser[]
+
+  student               Student?
+  teacher               Teacher?
+  teacherAssignments    TeacherAssignment[]
+  attempts              ExamAttempt[]
+  cognitiveResults      CognitiveResult[]
+  questionsCreated      Question[]        @relation("QuestionAuthor")
+  examsCreated          Exam[]            @relation("ExamAuthor")
+  examsApproved         Exam[]            @relation("ExamApprover")
+  examsTaught           Exam[]            @relation("ExamTeacher")
+  reportsGenerated      Report[]          @relation("ReportGenerator")
+  settingsUpdated       SystemSetting[]   @relation("SettingUpdater")
+  authSessions          AuthSession[]
+  passwordResetTokens   PasswordResetToken[]
+  notifications         Notification[]
+  auditLogs             AuditLog[]
+  termSummaries         StudentTermSummary[]
+  studentTimeline       StudentTimeline[] @relation("StudentTimelineStudent")
+  classHistories        StudentClassHistory[]  @relation("ClassHistoryStudent")
+  progressHistories     StudentProgressHistory[] @relation("ProgressHistoryStudent")
+  insights              AiInsight[]
+  schoolsCreated        School[]          @relation("SchoolCreator")
+  classArmsTaught       ClassArm[]        @relation("ArmClassTeacher")
+  fluencyConfigsCreated CognitiveFluencyConfiguration[] @relation("FluencyConfigCreator")
+  scoringPoliciesUpdated ScoringPolicy[] @relation("ScoringPolicyUpdater")
+  apiKeys               ApiKey[]        @relation("UserApiKeys")
+
+  @@unique([schoolId, email])
+  @@index([roleId])
+  @@index([schoolId])
+  @@index([status])
+}
+
+model SchoolUser {
+  id        String   @id @default(cuid())
+  schoolId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, userId])
+  @@index([userId])
+}
+
+model AuthSession {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime? @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// =============================================================================
+// ACADEMIC STRUCTURE
+// =============================================================================
+
+model AcademicSession {
+  id        String                @id @default(cuid())
+  schoolId  String
+  name      String // e.g. "2026/2027 Academic Session"
+  startDate DateTime
+  endDate   DateTime
+  status    AcademicSessionStatus @default(UPCOMING)
+  isCurrent Boolean               @default(false)
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  school                 School                  @relation(fields: [schoolId], references: [id])
+  terms                  Term[]
+  exams                  Exam[]
+  teacherAssignments     TeacherAssignment[]
+  studentClassHistories  StudentClassHistory[]
+  progressHistories      StudentProgressHistory[]
+  studentTimeline        StudentTimeline[]
+  fluencyConfigs         CognitiveFluencyConfiguration[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId, isCurrent])
+}
+
+model Term {
+  id        String     @id @default(cuid())
+  sessionId String
+  schoolId  String
+  name      String // "First Term", "Second Term", "Third Term"
+  sequence  Int
+  startDate DateTime
+  endDate   DateTime
+  status    TermStatus @default(UPCOMING)
+  isCurrent Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  session AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  school  School          @relation(fields: [schoolId], references: [id])
+
+  exams              Exam[]
+  progressHistories  StudentProgressHistory[]
+  termSummaries      StudentTermSummary[]
+  studentTimeline    StudentTimeline[]
+  fluencyConfigs     CognitiveFluencyConfiguration[]
+
+  @@unique([sessionId, name])
+  @@index([schoolId, isCurrent])
+  @@index([sessionId])
+}
+
+model Class {
+  id          String   @id @default(cuid())
+  schoolId    String
+  name        String // e.g. "JSS1"
+  levelOrder  Int
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  arms                 ClassArm[]
+  subjects             Subject[]
+  exams                Exam[]
+  students             Student[]
+  teacherAssignments   TeacherAssignment[]
+  studentClassHistories StudentClassHistory[]
+  progressHistories    StudentProgressHistory[]
+  insights             AiInsight[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId, levelOrder])
+}
+
+model ClassArm {
+  id             String   @id @default(cuid())
+  classId        String
+  name           String // "A", "B", "C"
+  room           String?
+  capacity       Int?
+  classTeacherId String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  class        Class  @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classTeacher User?  @relation("ArmClassTeacher", fields: [classTeacherId], references: [id])
+
+  students              Student[]
+  exams                 Exam[]
+  teacherAssignments    TeacherAssignment[]
+  studentClassHistories StudentClassHistory[]
+
+  @@unique([classId, name])
+  @@index([classId])
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  schoolId    String
+  classId     String
+  name        String // e.g. "Mathematics"
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+  class  Class  @relation(fields: [classId], references: [id])
+
+  exams               Exam[]
+  teacherAssignments  TeacherAssignment[]
+  progressHistories   StudentProgressHistory[]
+  studentTimeline     StudentTimeline[]
+
+  @@unique([classId, name])
+  @@index([schoolId])
+  @@index([classId])
+}
+
+// =============================================================================
+// PEOPLE: STUDENTS & TEACHERS
+// =============================================================================
+
+model Student {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  schoolId        String
+  classId         String
+  armId           String?
+  admissionNumber String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school School  @relation(fields: [schoolId], references: [id])
+  class  Class   @relation(fields: [classId], references: [id])
+  arm    ClassArm? @relation(fields: [armId], references: [id])
+
+  @@index([schoolId, classId])
+  @@index([armId])
+  @@index([schoolId, isActive])
+}
+
+model Teacher {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  schoolId  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@index([schoolId, isActive])
+}
+
+model TeacherAssignment {
+  id        String   @id @default(cuid())
+  schoolId  String
+  teacherId String // user id of the teacher
+  subjectId String
+  classId   String
+  armId     String?
+  sessionId String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teacher User            @relation(fields: [teacherId], references: [id])
+  subject Subject         @relation(fields: [subjectId], references: [id])
+  class   Class           @relation(fields: [classId], references: [id])
+  arm     ClassArm?       @relation(fields: [armId], references: [id])
+  session AcademicSession? @relation(fields: [sessionId], references: [id])
+  school  School          @relation(fields: [schoolId], references: [id])
+
+  @@unique([teacherId, subjectId, classId, armId])
+  @@index([teacherId])
+  @@index([classId, subjectId])
+  @@index([schoolId, isActive])
+}
+
+// =============================================================================
+// EXAMINATIONS
+// =============================================================================
+
+model Exam {
+  id                      String     @id @default(cuid())
+  schoolId                String
+  subjectId               String
+  classId                 String
+  armId                   String?
+  teacherId               String // user id of the owning teacher
+  sessionId               String
+  termId                  String
+  title                   String
+  description             String?
+  status                  ExamStatus @default(DRAFT)
+  examDate                DateTime?
+  durationSeconds         Int        @default(1800)
+  perQuestionTimeSeconds  Int? // strict per-question timer when set
+  shuffleQuestions        Boolean    @default(false)
+  shuffleOptions          Boolean    @default(false)
+  accessPassword          String? // optional exam password for student entry
+  speedBonusEnabled       Boolean    @default(false)
+  speedBonusTiers         Json? // [{ secondsThreshold: number, bonusMarks: number }]
+  passMark                Float? // percentage required to pass
+  correctScore            Float? // marks per correct answer (default = question marks)
+  wrongDeduction          Float? // deduction per wrong answer (default 0)
+  timeoutScore            Float? // marks per timeout (default 0)
+  totalMarks              Float      @default(0)
+  scoringStrategy         ScoringStrategyType? // null = MANUAL_LEGACY (backward compat)
+  scoringSnapshot         Json?                // immutable snapshot at publish time
+  showResultImmediately   Boolean    @default(true)
+  startTime               DateTime?
+  endTime                 DateTime?
+  createdById             String
+  approvedById            String?
+  approvedAt              DateTime?
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
+
+  school    School     @relation(fields: [schoolId], references: [id])
+  subject   Subject    @relation(fields: [subjectId], references: [id])
+  class     Class      @relation(fields: [classId], references: [id])
+  arm       ClassArm?  @relation(fields: [armId], references: [id])
+  session   AcademicSession @relation(fields: [sessionId], references: [id])
+  term      Term       @relation(fields: [termId], references: [id])
+  teacher   User       @relation("ExamTeacher", fields: [teacherId], references: [id])
+  createdBy User       @relation("ExamAuthor", fields: [createdById], references: [id])
+  approvedBy User?     @relation("ExamApprover", fields: [approvedById], references: [id])
+
+  questions Question[]
+  attempts  ExamAttempt[]
+  reports   Report[]
+  insights  AiInsight[]
+  cognitiveResults CognitiveResult[]
+  examScoringSnapshot ExamScoringSnapshot?
+
+  @@index([schoolId, status])
+  @@index([classId, termId])
+  @@index([subjectId])
+  @@index([sessionId, termId])
+}
+
+// =============================================================================
+// QUESTIONS — owned by exams. Imports create copies (sourceQuestionId).
+// =============================================================================
+
+model Question {
+  id               String          @id @default(cuid())
+  examId           String
+  questionText     String
+  optionA          String
+  optionB          String
+  optionC          String
+  optionD          String
+  correctAnswer    AnswerKey
+  difficultyLevel  DifficultyLevel @default(MEDIUM)
+  marks            Float           @default(1)
+  timeLimitSeconds Int?
+  explanation      String?
+  sequenceOrder    Int             @default(0)
+  sourceQuestionId String? // set when this row is a copy imported from another exam
+  createdById      String
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  exam    Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("QuestionAuthor", fields: [createdById], references: [id])
+  sourceQuestion Question? @relation("QuestionCopy", fields: [sourceQuestionId], references: [id])
+  copies Question[] @relation("QuestionCopy")
+
+  answers StudentAnswer[]
+
+  @@index([examId])
+  @@index([createdById])
+}
+
+// =============================================================================
+// EXAM EXECUTION
+// =============================================================================
+
+model ExamAttempt {
+  id                      String        @id @default(cuid())
+  examId                  String
+  studentId               String
+  status                  AttemptStatus @default(NOT_STARTED)
+  startedAt               DateTime?
+  submittedAt             DateTime?
+  currentQuestionSequence Int           @default(0)
+  totalAnswered           Int           @default(0)
+  totalCorrect            Int           @default(0)
+  totalTimeouts           Int           @default(0)
+  totalMarksObtained      Float         @default(0)
+  totalMarks              Float         @default(0)
+  totalSpeedBonus         Float         @default(0)
+  accuracyScore           Float         @default(0)
+  speedScore              Float         @default(0)
+  efficiencyScore         Float         @default(0)
+  fluencyScore            Float         @default(0)
+  totalTimeSpentSeconds   Int           @default(0)
+  ipAddress               String?
+  deviceInfo              String?
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  exam    Exam @relation(fields: [examId], references: [id])
+  student User @relation(fields: [studentId], references: [id])
+
+  answers         StudentAnswer[]
+  cognitiveResult CognitiveResult?
+
+  @@unique([examId, studentId])
+  @@index([studentId, status])
+  @@index([examId, status])
+  @@index([studentId, submittedAt])
+}
+
+model StudentAnswer {
+  id                String    @id @default(cuid())
+  attemptId         String
+  questionId        String
+  selectedAnswer    AnswerKey?
+  isAnswered        Boolean   @default(false)
+  isCorrect         Boolean   @default(false)
+  timedOut          Boolean   @default(false)
+  timeTakenSeconds  Int? // null when timed out
+  responseTimeMs    Int? // precise server-derived elapsed ms
+  marksAwarded      Float     @default(0)
+  speedBonusAwarded Float     @default(0)
+  sequenceOrder     Int
+  questionStartedAt DateTime?
+  answeredAt        DateTime?
+  questionText      String?
+  optionA           String?
+  optionB           String?
+  optionC           String?
+  optionD           String?
+  correctAnswer     AnswerKey?
+  createdAt         DateTime  @default(now())
+
+  attempt  ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id])
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+  @@index([questionId])
+}
+
+// =============================================================================
+// COGNITIVE ANALYSIS
+// =============================================================================
+
+model CognitiveResult {
+  id            String       @id @default(cuid())
+  attemptId     String       @unique
+  studentId     String
+  examId        String
+  configId      String?
+  accuracy      Float // 0-100 percentage
+  speedSeconds  Float // average response time per answered question
+  speedScore    Float // 0-100
+  consistency   Float // 0-100
+  efficiency    Float // 0-100
+  fluencyScore  Float // 0-100
+  fluencyLevel  FluencyLevel
+  computedAt    DateTime     @default(now())
+
+  attempt ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  student User        @relation(fields: [studentId], references: [id])
+  exam    Exam        @relation(fields: [examId], references: [id])
+  config  CognitiveFluencyConfiguration? @relation(fields: [configId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, computedAt])
+  @@index([examId])
+  @@index([configId])
+}
+
+model CognitiveFluencyConfiguration {
+  id                String              @id @default(cuid())
+  version           String              // e.g. "v2.0", "v2.1"
+  name              String              // e.g. "CFAP Standard Fluency Model"
+  scope             String              @default("GLOBAL") // GLOBAL or SCHOOL
+  schoolId          String?
+  sessionId         String?
+  termId            String?
+  accuracyWeight    Float               @default(50)
+  speedWeight       Float               @default(40)
+  completionWeight  Float               @default(0)
+  consistencyWeight Float               @default(10)
+  gradingScale      Json?
+  status            FluencyConfigStatus @default(DRAFT)
+  effectiveFrom     DateTime            @default(now())
+  effectiveTo       DateTime?
+  createdBy         String
+  createdAt         DateTime            @default(now())
+  activatedAt       DateTime?
+  archivedAt        DateTime?
+
+  school          School?          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session         AcademicSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  term            Term?            @relation(fields: [termId], references: [id], onDelete: SetNull)
+  creator         User             @relation("FluencyConfigCreator", fields: [createdBy], references: [id])
+  cognitiveResults CognitiveResult[]
+
+  @@index([schoolId, status])
+  @@index([sessionId, termId, status])
+}
+
+// =============================================================================
+// STUDENT HISTORY — long-term, never overwritten
+// =============================================================================
+
+model StudentClassHistory {
+  id                String   @id @default(cuid())
+  studentId         String // student record id
+  schoolId          String
+  sessionId         String
+  classId           String
+  armId             String?
+  startDate         DateTime @default(now())
+  endDate           DateTime?
+
+  student User            @relation("ClassHistoryStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  school  School          @relation(fields: [schoolId], references: [id])
+  session AcademicSession @relation(fields: [sessionId], references: [id])
+  class   Class           @relation(fields: [classId], references: [id])
+  arm     ClassArm?       @relation(fields: [armId], references: [id])
+
+  @@index([studentId, startDate])
+  @@index([schoolId, sessionId])
+}
+
+model StudentProgressHistory {
+  id                  String   @id @default(cuid())
+  studentId           String // user id of the student
+  schoolId            String
+  sessionId           String
+  termId              String
+  classId             String
+  subjectId           String
+  examCount           Int      @default(0)
+  accuracyAverage     Float    @default(0)
+  speedAverageSeconds Float    @default(0)
+  efficiencyAverage   Float    @default(0)
+  fluencyScore        Float    @default(0)
+  updatedAt           DateTime @updatedAt
+  createdAt           DateTime @default(now())
+
+  student User            @relation("ProgressHistoryStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  school  School          @relation(fields: [schoolId], references: [id])
+  session AcademicSession @relation(fields: [sessionId], references: [id])
+  term    Term            @relation(fields: [termId], references: [id])
+  class   Class           @relation(fields: [classId], references: [id])
+  subject Subject         @relation(fields: [subjectId], references: [id])
+
+  @@unique([studentId, sessionId, termId, subjectId])
+  @@index([studentId])
+  @@index([subjectId, termId])
+}
+
+// =============================================================================
+// ANALYTICS — fed by the scoring pipeline
+// =============================================================================
+
+model StudentTermSummary {
+  id                     String   @id @default(cuid())
+  studentId              String
+  termId                 String
+  schoolId               String
+  totalExams             Int      @default(0)
+  averageAccuracy        Float    @default(0)
+  averageResponseSeconds Float    @default(0)
+  averageEfficiency      Float    @default(0)
+  fluencyScore           Float    @default(0)
+  bestSubjectId          String?
+  weakestSubjectId       String?
+  improvementScore       Float    @default(0)
+  totalQuestionsAnswered Int      @default(0)
+  totalTimeouts          Int      @default(0)
+  updatedAt              DateTime @updatedAt
+
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  term    Term   @relation(fields: [termId], references: [id])
+  school  School @relation(fields: [schoolId], references: [id])
+
+  @@unique([studentId, termId])
+  @@index([studentId])
+  @@index([termId])
+}
+
+model StudentTimeline {
+  id                 String   @id @default(cuid())
+  studentId          String
+  schoolId           String
+  sessionId          String
+  termId             String
+  subjectId          String
+  examCount          Int      @default(0)
+  avgAccuracy        Float    @default(0)
+  avgSpeedSeconds    Float    @default(0)
+  avgEfficiency      Float    @default(0)
+  fluencyScore       Float    @default(0)
+  improvement        Float    @default(0)
+  createdAt          DateTime @default(now())
+
+  student User            @relation("StudentTimelineStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  school  School          @relation(fields: [schoolId], references: [id])
+  session AcademicSession @relation(fields: [sessionId], references: [id])
+  term    Term            @relation(fields: [termId], references: [id])
+  subject Subject         @relation(fields: [subjectId], references: [id])
+
+  @@unique([studentId, termId, subjectId])
+  @@index([studentId])
+  @@index([studentId, sessionId])
+}
+
+// =============================================================================
+// AI INTELLIGENCE (POST-EXAM ONLY)
+// =============================================================================
+
+model AiInsight {
+  id              String      @id @default(cuid())
+  schoolId        String
+  examId          String?
+  studentId       String?
+  classId         String?
+  type            InsightType
+  title           String
+  content         String
+  recommendations Json?
+  metrics         Json?
+  modelVersion    String?
+  status          String      @default("GENERATED")
+  generatedAt     DateTime    @default(now())
+  createdAt       DateTime    @default(now())
+
+  school  School @relation(fields: [schoolId], references: [id])
+  exam    Exam?  @relation(fields: [examId], references: [id])
+  student User?  @relation(fields: [studentId], references: [id])
+  class   Class? @relation(fields: [classId], references: [id])
+
+  @@index([studentId, generatedAt])
+  @@index([examId])
+  @@index([schoolId, type])
+}
+
+// =============================================================================
+// REPORTING
+// =============================================================================
+
+model Report {
+  id            String     @id @default(cuid())
+  schoolId      String
+  examId        String?
+  type          ReportType
+  title         String
+  filters       Json?
+  summary       Json?
+  generatedById String
+  generatedAt   DateTime   @default(now())
+
+  school      School @relation(fields: [schoolId], references: [id])
+  exam        Exam?  @relation(fields: [examId], references: [id])
+  generatedBy User   @relation("ReportGenerator", fields: [generatedById], references: [id])
+
+  @@index([schoolId, generatedAt])
+  @@index([examId])
+}
+
+// =============================================================================
+// SYSTEM ADMINISTRATION
+// =============================================================================
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String?
+  schoolId  String?
+  type      NotificationType @default(SYSTEM)
+  title     String
+  body      String
+  isRead    Boolean          @default(false)
+  readAt    DateTime?
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  user   User?   @relation(fields: [userId], references: [id])
+  school School? @relation(fields: [schoolId], references: [id])
+
+  @@index([userId, isRead])
+  @@index([schoolId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  schoolId   String?
+  action     String
+  entityType String
+  entityId   String?
+  beforeData Json?
+  afterData  Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user   User?   @relation(fields: [userId], references: [id])
+  school School? @relation(fields: [schoolId], references: [id])
+
+  @@index([schoolId, createdAt])
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  schoolId    String?
+  key         String
+  value       Json
+  description String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User?   @relation("SettingUpdater", fields: [updatedById], references: [id])
+  school    School? @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, key])
+  @@index([schoolId])
+}
+
+// =============================================================================
+// SCORING STRATEGY POLICY & SNAPSHOTS
+// =============================================================================
+
+model ScoringPolicy {
+  id                  String              @id @default(cuid())
+  schoolId            String?             // null = global policy
+  globalMode          GlobalPolicyMode    @default(ALLOW_TEACHER_CHOICE)
+  enforcedStrategy    ScoringStrategyType?
+  manualVisibility    StrategyVisibility  @default(TEACHER_CONFIGURABLE)
+  tcfaVisibility      StrategyVisibility  @default(TEACHER_CONFIGURABLE)
+  dynamicVisibility   StrategyVisibility  @default(TEACHER_CONFIGURABLE)
+  // TCFA Standard defaults (admin-controlled)
+  tcfaNumberOfBands   Int                 @default(5)
+  tcfaBonusSequence   Json                @default("[5,4,3,2,1]")
+  tcfaKnowledgePct    Float               @default(50)
+  tcfaSpeedPct        Float               @default(50)
+  // Dynamic Percentage defaults
+  dynamicKnowledgePct Float               @default(50)
+  dynamicSpeedPct     Float               @default(50)
+  updatedById         String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  school    School? @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  updatedBy User?   @relation("ScoringPolicyUpdater", fields: [updatedById], references: [id])
+
+  @@unique([schoolId])
+  @@index([schoolId])
+}
+
+model ExamScoringSnapshot {
+  id                  String              @id @default(cuid())
+  examId              String              @unique
+  strategy            ScoringStrategyType
+  totalMarks          Float
+  totalQuestions      Int
+  // Common
+  knowledgePercentage Float               @default(50)
+  speedPercentage     Float               @default(50)
+  // TCFA Standard
+  numberOfBands       Int                 @default(5)
+  bonusSequence       Json                @default("[5,4,3,2,1]")
+  // Dynamic Percentage
+  decayModel          String              @default("LINEAR")
+  // Manual Legacy
+  speedBonusEnabled   Boolean             @default(false)
+  speedBonusTiers     Json?
+  snapshotVersion     String              @default("1.0")
+  snapshotAt          DateTime            @default(now())
+
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@index([examId])
+}
+
+// =============================================================================
+// DEVELOPER API KEYS
+// =============================================================================
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  name        String
+  keyPrefix   String
+  keyHash     String    @unique
+  schoolId    String
+  userId      String
+  scopes      String[]  @default([])
+  rateLimit   Int       @default(100)
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user   User   @relation("UserApiKeys", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, isActive])
+  @@index([keyHash])
+}
+
+// =============================================================================
+// OUTBOUND WEBHOOK ENDPOINTS
+// =============================================================================
+
+model WebhookEndpoint {
+  id          String   @id @default(cuid())
+  schoolId    String
+  url         String
+  secret      String
+  events      String[] @default([])
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, isActive])
+}
+
+

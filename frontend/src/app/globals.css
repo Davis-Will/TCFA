@@ -1,0 +1,180 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+.dark,
+[data-theme="dark"] {
+  /* Brand — TCFA Academic Blue */
+  --color-primary: #3b82f6;
+  --color-primary-dark: #2563eb;
+  --color-primary-soft: rgba(59, 130, 246, 0.15);
+
+  /* Accent — Blue/Teal */
+  --color-accent: #0ea5e9;
+  --color-accent-soft: rgba(14, 165, 233, 0.15);
+
+  /* Semantic */
+  --color-success: #10b981;
+  --color-success-soft: rgba(16, 185, 129, 0.15);
+  --color-warning: #f59e0b;
+  --color-warning-soft: rgba(245, 158, 11, 0.15);
+  --color-danger: #ef4444;
+  --color-danger-soft: rgba(239, 68, 68, 0.15);
+
+  /* Dark Theme Tokens (Source of Truth for Dark Mode) */
+  --color-background: #090d16;
+  --color-surface: #0f172a;
+  --color-surface-secondary: #1e293b;
+  --color-border: #1e293b;
+  --color-border-subtle: #1e293b;
+  --color-foreground: #f8fafc;
+  --color-foreground-secondary: #94a3b8;
+  --color-muted: #64748b;
+
+  --sidebar-background: #090d16;
+  --sidebar-border: #1e293b;
+  --header-background: rgba(9, 13, 22, 0.9);
+  --header-border: #1e293b;
+  --card-background: #0f172a;
+}
+
+.light,
+[data-theme="light"],
+:root.light {
+  /* Brand — TCFA Academic Blue */
+  --color-primary: #1d4ed8;
+  --color-primary-dark: #1e40af;
+  --color-primary-soft: #dbeafe;
+
+  /* Accent */
+  --color-accent: #0284c7;
+  --color-accent-soft: #e0f2fe;
+
+  /* Semantic */
+  --color-success: #16a34a;
+  --color-success-soft: #dcfce7;
+  --color-warning: #d97706;
+  --color-warning-soft: #fef3c7;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fee2e2;
+
+  /* Light Theme Tokens (TCFA Milk / Warm off-white / Crisp White Surfaces) */
+  --color-background: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f1f5f9;
+  --color-border: #e2e8f0;
+  --color-border-subtle: #edf2f7;
+  --color-foreground: #0f172a;
+  --color-foreground-secondary: #475569;
+  --color-muted: #94a3b8;
+
+  --sidebar-background: #ffffff;
+  --sidebar-border: #e2e8f0;
+  --header-background: rgba(255, 255, 255, 0.95);
+  --header-border: #e2e8f0;
+  --card-background: #ffffff;
+}
+
+@theme inline {
+  --color-background: var(--color-background);
+  --color-surface: var(--color-surface);
+  --color-surface-secondary: var(--color-surface-secondary);
+  --color-border: var(--color-border);
+  --color-border-subtle: var(--color-border-subtle);
+  --color-foreground: var(--color-foreground);
+  --color-foreground-secondary: var(--color-foreground-secondary);
+  --color-muted: var(--color-muted);
+
+  --color-primary: var(--color-primary);
+  --color-primary-dark: var(--color-primary-dark);
+  --color-primary-soft: var(--color-primary-soft);
+
+  --color-accent: var(--color-accent);
+  --color-accent-soft: var(--color-accent-soft);
+
+  --color-success: var(--color-success);
+  --color-success-soft: var(--color-success-soft);
+  --color-warning: var(--color-warning);
+  --color-warning-soft: var(--color-warning-soft);
+  --color-danger: var(--color-danger);
+  --color-danger-soft: var(--color-danger-soft);
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* -------------------------------------------------------- Dedicated Print CSS Layer */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 15mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 11pt !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  aside,
+  header,
+  nav,
+  .print\:hidden,
+  .print-hide,
+  button,
+  [data-print-hide="true"] {
+    display: none !important;
+  }
+
+  /* Reset main app shell container padding/margins in print */
+  main,
+  .flex-1 {
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  /* Dedicated Printable Report Document Container */
+  .printable-report {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  /* Prevent awkward page breaks across table rows and card sections */
+  tr,
+  th,
+  td {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  .report-section,
+  .report-card {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
