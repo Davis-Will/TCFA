@@ -59,11 +59,39 @@ interface SchoolOption {
   code: string;
 }
 
+export const ASSESSMENT_TYPES = [
+  { value: 'EXAMINATION', label: 'Terminal Examination (Exam)' },
+  { value: 'TEST', label: 'Periodic / Class Test' },
+  { value: 'CONTINUOUS_ASSESSMENT', label: 'Continuous Assessment (CA)' },
+  { value: 'ASSIGNMENT', label: 'Homework / Assignment' },
+  { value: 'QUIZ', label: 'Quick Quiz' },
+  { value: 'ESSAY', label: 'Essay / Composition' },
+  { value: 'PRACTICAL', label: 'Practical / Lab Work' },
+  { value: 'OTHER', label: 'Other Assessment' },
+];
+
+export const ASSESSMENT_TYPE_BADGES: Record<string, { label: string; color: string }> = {
+  EXAMINATION: { label: 'Exam', color: 'indigo' },
+  TEST: { label: 'Test', color: 'blue' },
+  CONTINUOUS_ASSESSMENT: { label: 'CA', color: 'teal' },
+  ASSIGNMENT: { label: 'Assignment', color: 'amber' },
+  QUIZ: { label: 'Quiz', color: 'green' },
+  ESSAY: { label: 'Essay', color: 'purple' },
+  PRACTICAL: { label: 'Practical', color: 'pink' },
+  OTHER: { label: 'Other', color: 'gray' },
+};
+
 interface ExamSummary {
   id: string;
   title: string;
   description?: string | null;
   status: string;
+  assessmentType?: string;
+  scoringMode?: string;
+  assessmentWeight?: number | string | null;
+  instructions?: string | null;
+  allowLateSubmission?: boolean;
+  isLocked?: boolean;
   perQuestionTimers?: boolean;
   perQuestionTimeSeconds?: number | null;
   defaultTimeLimitSeconds?: number | null;
@@ -101,13 +129,23 @@ interface ExamQuestionRow {
   sequenceOrder?: number;
   timeLimitSeconds?: number | null;
   marks?: number | string | null;
+  questionType?: 'OBJECTIVE' | 'ESSAY';
+  expectedAnswer?: string | null;
+  markingGuidance?: string | null;
+  rubric?: unknown;
   question?: {
     id: string;
     type?: string;
+    questionType?: 'OBJECTIVE' | 'ESSAY';
     text?: string;
+    questionText?: string;
     difficulty?: string;
+    difficultyLevel?: string;
     marks?: number;
     timeLimitSeconds?: number;
+    expectedAnswer?: string | null;
+    markingGuidance?: string | null;
+    rubric?: unknown;
     explanation?: string | null;
     topic?: { id: string; name: string } | null;
     // structured options array (backend default)
@@ -148,12 +186,16 @@ type DifficultyLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'EXCEPTIONAL';
 
 interface ExamQuestion {
   id: string;
+  questionType?: 'OBJECTIVE' | 'ESSAY';
   questionText: string;
-  optionA: string;
-  optionB: string;
-  optionC: string;
-  optionD: string;
-  correctAnswer: AnswerKey;
+  optionA?: string | null;
+  optionB?: string | null;
+  optionC?: string | null;
+  optionD?: string | null;
+  correctAnswer?: AnswerKey | null;
+  expectedAnswer?: string | null;
+  markingGuidance?: string | null;
+  rubric?: unknown;
   difficultyLevel: DifficultyLevel;
   marks: number;
   timeLimitSeconds: number | null;
@@ -189,6 +231,7 @@ interface Filters {
   sessionId: string;
   termId: string;
   status: string;
+  assessmentType: string;
   subjectId: string;
   classId: string;
   search: string;
@@ -207,7 +250,7 @@ const FILTER_STATUSES = ['', 'DRAFT', 'PUBLISHED', 'LIVE', 'COMPLETED', 'CANCELL
 export function ExamsClient({ roleCode }: { roleCode: string }) {
   const isSuper = roleCode === 'SUPER_ADMIN';
   const isAdmin = isSuper || roleCode === 'SCHOOL_ADMIN';
-  const canCreate = isSuper || roleCode === 'SCHOOL_ADMIN' || roleCode === 'TEACHER';
+  const canCreate = isSuper || roleCode === 'SCHOOL_ADMIN' || roleCode === 'TEACHER' || roleCode === 'FORM_TEACHER';
   const { notify } = useToast();
 
   const [schools, setSchools] = useState<SchoolOption[]>([]);
@@ -228,6 +271,7 @@ export function ExamsClient({ roleCode }: { roleCode: string }) {
     sessionId: '',
     termId: '',
     status: '',
+    assessmentType: '',
     subjectId: '',
     classId: '',
     search: '',
@@ -278,6 +322,7 @@ export function ExamsClient({ roleCode }: { roleCode: string }) {
     if (f.sessionId) params.set('sessionId', f.sessionId);
     if (f.termId) params.set('termId', f.termId);
     if (f.status) params.set('status', f.status);
+    if (f.assessmentType) params.set('assessmentType', f.assessmentType);
     if (f.subjectId) params.set('subjectId', f.subjectId);
     if (f.classId) params.set('classId', f.classId);
     if (f.search.trim()) params.set('search', f.search.trim());
@@ -501,6 +546,19 @@ export function ExamsClient({ roleCode }: { roleCode: string }) {
               ))}
             </Select>
             <Select
+              aria-label="Assessment Type"
+              value={filters.assessmentType}
+              onChange={(e) => applyFilter('assessmentType', e.target.value)}
+              className="w-44"
+            >
+              <option value="">All assessment types</option>
+              {ASSESSMENT_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </Select>
+            <Select
               aria-label="Class"
               value={filters.classId}
               onChange={(e) => applyFilter('classId', e.target.value)}
@@ -547,25 +605,13 @@ export function ExamsClient({ roleCode }: { roleCode: string }) {
         }
       >
         {loading ? (
-          <LoadingRow />
-        ) : isSuper && !filters.schoolId ? (
-          <div className="py-8 text-center">
-            <EmptyState
-              title="Select a school to view examinations"
-              description="Please choose a school and class from the filters above to load the examination directory."
-            />
-          </div>
-        ) : !filters.classId ? (
-          <div className="py-8 text-center">
-            <EmptyState
-              title="Select a class to view examinations"
-              description="Please select a class from the dropdown above to view exams scheduled for that class."
-            />
-          </div>
+          <LoadingRow label="Loading exams…" />
+        ) : error ? (
+          <ErrorBanner message={error} />
         ) : items.length === 0 ? (
           <EmptyState
-            title="No exams found"
-            description="No examinations have been created for this class yet. Click 'New Exam' to create one."
+            title="No assessments found"
+            description="Adjust the filters or create a new assessment."
           />
         ) : (
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -578,10 +624,18 @@ export function ExamsClient({ roleCode }: { roleCode: string }) {
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <Badge
+                        color={ASSESSMENT_TYPE_BADGES[exam.assessmentType ?? 'EXAMINATION']?.color ?? 'indigo'}
+                      >
+                        {ASSESSMENT_TYPE_BADGES[exam.assessmentType ?? 'EXAMINATION']?.label ?? exam.assessmentType}
+                      </Badge>
+                      <Badge
                         color={STATUS_COLORS[exam.status] ?? 'gray'}
                       >
                         {toTitleCase(exam.status.replace(/_/g, ' '))}
                       </Badge>
+                      {exam.scoringMode === 'CONVENTIONAL_ACADEMIC' && (
+                        <Badge color="blue">Academic Only</Badge>
+                      )}
                       {exam.subject?.name ? (
                         <Badge color="indigo">
                           {formatSubjectName(exam.subject.name)} {exam.subject.code ? `(${exam.subject.code})` : ''}
@@ -671,14 +725,22 @@ export function ExamsClient({ roleCode }: { roleCode: string }) {
       {createOpen && (
         <CreateExamModal
           roleCode={roleCode}
+          schools={schools}
+          initialSchoolId={filters.schoolId}
           subjects={subjects}
           classes={classes}
           sessions={sessions}
+          onSchoolChange={(sid) => {
+            setFilters((f) => ({ ...f, schoolId: sid }));
+            loadClasses(sid);
+            loadSubjects(sid);
+            loadSessions(sid);
+          }}
           onClose={() => setCreateOpen(false)}
           onCreated={(newExam, openBulkUpload) => {
             setCreateOpen(false);
             refresh();
-            notify('Exam created');
+            notify('Assessment created');
             if (openBulkUpload && newExam) {
               setBulkExam(newExam);
             }
@@ -771,152 +833,6 @@ export function parseSpeedBonusTiers(rawInput: unknown): SpeedBonusTier[] {
   return parsed;
 }
 
-function SpeedBonusTierConfig({
-  enabled,
-  onToggle,
-  tiers,
-  onChangeTiers,
-}: {
-  enabled?: boolean;
-  onToggle: (enabled: boolean) => void;
-  tiers?: SpeedBonusTier[];
-  onChangeTiers: (tiers: SpeedBonusTier[]) => void;
-}) {
-  const currentTiers = tiers ?? [];
-
-  function addTier() {
-    const lastSec =
-      currentTiers.length > 0
-        ? (currentTiers[currentTiers.length - 1].secondsThreshold || 2) + 3
-        : 2;
-    const lastBonus =
-      currentTiers.length > 0
-        ? Math.max(1, (currentTiers[currentTiers.length - 1].bonusMarks || 5) - 1)
-        : 5;
-    onChangeTiers([
-      ...currentTiers,
-      { secondsThreshold: lastSec, bonusMarks: lastBonus },
-    ]);
-  }
-
-  function removeTier(idx: number) {
-    onChangeTiers(currentTiers.filter((_, i) => i !== idx));
-  }
-
-  function updateTier(
-    idx: number,
-    field: 'secondsThreshold' | 'bonusMarks',
-    rawVal: string | number,
-  ) {
-    const num =
-      typeof rawVal === 'number'
-        ? rawVal
-        : rawVal === ''
-          ? 0
-          : Number(rawVal);
-    const copy = [...currentTiers];
-    copy[idx] = { ...copy[idx], [field]: isNaN(num) ? 0 : num };
-    onChangeTiers(copy);
-  }
-
-  function setPresetTiers() {
-    onChangeTiers([
-      { secondsThreshold: 2, bonusMarks: 5 },
-      { secondsThreshold: 5, bonusMarks: 4 },
-      { secondsThreshold: 7, bonusMarks: 3 },
-      { secondsThreshold: 10, bonusMarks: 2 },
-      { secondsThreshold: 11, bonusMarks: 1 },
-    ]);
-  }
-
-  const isEnabled = Boolean(enabled);
-
-  return (
-    <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <label className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-white cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isEnabled}
-              onChange={(e) => onToggle(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            Cognitive Fluency &amp; Speed Bonus Marks (TCFA Principle)
-          </label>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
-            Appreciate students who answer quickly. Awards sequential additional marks for correct answers completed within specific time thresholds.
-          </p>
-        </div>
-        {isEnabled && (
-          <Button size="sm" variant="secondary" onClick={setPresetTiers}>
-            ⚡ Standard Preset (5,4,3,2,1)
-          </Button>
-        )}
-      </div>
-
-      {isEnabled && (
-        <div className="space-y-2 pt-2 border-t border-indigo-100 dark:border-indigo-900/40">
-          <div className="grid grid-cols-12 gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 px-1">
-            <span className="col-span-6">If Correct Within (Seconds)</span>
-            <span className="col-span-4">Bonus Marks</span>
-            <span className="col-span-2 text-right">Action</span>
-          </div>
-
-          {currentTiers.map((tier, idx) => (
-            <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-              <div className="col-span-6 flex items-center gap-1.5">
-                <span className="text-xs font-semibold text-zinc-400">≤</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={600}
-                  value={tier.secondsThreshold === 0 ? '' : (tier.secondsThreshold ?? '')}
-                  onChange={(e) => updateTier(idx, 'secondsThreshold', e.target.value)}
-                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-white font-semibold"
-                />
-                <span className="text-xs font-medium text-zinc-500">sec</span>
-              </div>
-              <div className="col-span-4 flex items-center gap-1">
-                <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">+</span>
-                <input
-                  type="number"
-                  min={0.5}
-                  step={0.5}
-                  max={50}
-                  value={tier.bonusMarks === 0 ? '' : (tier.bonusMarks ?? '')}
-                  onChange={(e) => updateTier(idx, 'bonusMarks', e.target.value)}
-                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-2.5 py-1.5 text-xs font-black text-emerald-700 dark:text-emerald-300"
-                />
-                <span className="text-xs font-medium text-zinc-500">marks</span>
-              </div>
-              <div className="col-span-2 text-right">
-                <button
-                  type="button"
-                  onClick={() => removeTier(idx)}
-                  className="text-xs font-medium text-red-500 hover:text-red-700 hover:underline"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          ))}
-
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={addTier}
-              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
-            >
-              + Add Another Speed Threshold Tier
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function ExamPasswordViewer({
   password,
 }: {
@@ -963,271 +879,14 @@ function ExamPasswordViewer({
   );
 }
 
-type ScoringStrategyType = 'MANUAL_LEGACY' | 'TCFA_STANDARD' | 'DYNAMIC_PERCENTAGE';
-type StrategyVisibility = 'HIDDEN' | 'READ_ONLY' | 'TEACHER_CONFIGURABLE' | 'GLOBALLY_ENFORCED';
-type GlobalPolicyMode = 'ALLOW_TEACHER_CHOICE' | 'ENFORCE_ONE_STRATEGY';
-
-interface ScoringPolicyData {
-  globalMode: GlobalPolicyMode;
-  enforcedStrategy: ScoringStrategyType | null;
-  manualVisibility: StrategyVisibility;
-  tcfaVisibility: StrategyVisibility;
-  dynamicVisibility: StrategyVisibility;
-  tcfaNumberOfBands: number;
-  tcfaBonusSequence: number[];
-  tcfaKnowledgePct: number;
-  tcfaSpeedPct: number;
-  dynamicKnowledgePct: number;
-  dynamicSpeedPct: number;
-}
-
-function ScoringStrategySection({
-  strategy,
-  onStrategyChange,
-  tcfaKnowledgePct,
-  tcfaSpeedPct,
-  tcfaNumberOfBands,
-  tcfaBonusSequence,
-  dynamicKnowledgePct,
-  dynamicSpeedPct,
-  onChange,
-  policy,
-  loadingPolicy,
-}: {
-  strategy: ScoringStrategyType;
-  onStrategyChange: (s: ScoringStrategyType) => void;
-  tcfaKnowledgePct: string;
-  tcfaSpeedPct: string;
-  tcfaNumberOfBands: string;
-  tcfaBonusSequence: string;
-  dynamicKnowledgePct: string;
-  dynamicSpeedPct: string;
-  onChange: (fields: Partial<Record<string, string>>) => void;
-  policy?: ScoringPolicyData | null;
-  loadingPolicy?: boolean;
-}) {
-  const isGloballyEnforced = policy?.globalMode === 'ENFORCE_ONE_STRATEGY';
-  const enforcedStrategy = policy?.enforcedStrategy ?? 'TCFA_STANDARD';
-
-  const allOptions: Array<{
-    value: ScoringStrategyType;
-    label: string;
-    desc: string;
-    visibility: StrategyVisibility;
-  }> = [
-    {
-      value: 'MANUAL_LEGACY',
-      label: 'Manual / Legacy',
-      desc: 'Teacher-defined speed tiers',
-      visibility: policy?.manualVisibility ?? 'TEACHER_CONFIGURABLE',
-    },
-    {
-      value: 'TCFA_STANDARD',
-      label: 'TCFA Standard',
-      desc: '50/50 K-S split, speed bands',
-      visibility: policy?.tcfaVisibility ?? 'TEACHER_CONFIGURABLE',
-    },
-    {
-      value: 'DYNAMIC_PERCENTAGE',
-      label: 'Dynamic %',
-      desc: 'Configurable K%/S% + linear decay',
-      visibility: policy?.dynamicVisibility ?? 'TEACHER_CONFIGURABLE',
-    },
-  ];
-
-  // If globally enforced, show all options with non-enforced disabled, or filter to visible when teacher choice
-  const visibleOptions = isGloballyEnforced
-    ? allOptions
-    : allOptions.filter((opt) => opt.visibility !== 'HIDDEN');
-
-  const currentOpt = allOptions.find((o) => o.value === strategy);
-  const isReadOnly =
-    isGloballyEnforced ||
-    (currentOpt ? currentOpt.visibility === 'READ_ONLY' || currentOpt.visibility === 'GLOBALLY_ENFORCED' : false);
-
-  const tcfaK = Number(tcfaKnowledgePct) || 50;
-  const tcfaS = Number(tcfaSpeedPct) || 50;
-  const dynK = Number(dynamicKnowledgePct) || 50;
-  const dynS = Number(dynamicSpeedPct) || 50;
-  const tcfaValid = Math.abs(tcfaK + tcfaS - 100) < 0.01;
-  const dynValid = Math.abs(dynK + dynS - 100) < 0.01;
-
-  return (
-    <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-extrabold text-indigo-900 dark:text-indigo-200">⚖️ Scoring Strategy</span>
-          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Controls how marks and speed bonuses are calculated</span>
-        </div>
-        {loadingPolicy && (
-          <span className="text-[11px] text-indigo-600 dark:text-indigo-400 animate-pulse font-medium">Checking policy…</span>
-        )}
-      </div>
-
-      {isGloballyEnforced && (
-        <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-100/70 dark:bg-indigo-950/60 p-3.5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="text-base">🔒</span>
-            <div>
-              <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
-                Scoring Strategy Globally Enforced by Administration
-              </span>
-              <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
-                School administration enforces <strong>{allOptions.find((o) => o.value === enforcedStrategy)?.label ?? enforcedStrategy}</strong> for all assessments. Teachers cannot change the strategy.
-              </p>
-            </div>
-          </div>
-          <Badge color="indigo">Enforced</Badge>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {visibleOptions.map((opt) => {
-          const isSelected = strategy === opt.value;
-          const isDisabled = isGloballyEnforced && opt.value !== enforcedStrategy;
-
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              disabled={isDisabled}
-              onClick={() => {
-                if (!isDisabled) onStrategyChange(opt.value);
-              }}
-              className={`relative rounded-xl border p-3 text-left transition-all ${
-                isSelected
-                  ? 'border-indigo-500 bg-indigo-600 text-white shadow-md'
-                  : isDisabled
-                    ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-100/60 dark:bg-zinc-900/40 text-zinc-400 dark:text-zinc-600 cursor-not-allowed opacity-50'
-                    : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-slate-300 hover:border-indigo-300'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold block">{opt.label}</span>
-                {isDisabled && <span className="text-xs">🔒</span>}
-                {!isGloballyEnforced && opt.visibility === 'READ_ONLY' && (
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${isSelected ? 'bg-indigo-700 text-white' : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300'}`}>
-                    Read Only
-                  </span>
-                )}
-              </div>
-              <span className={`text-[11px] block mt-0.5 ${isSelected ? 'text-indigo-100' : 'text-zinc-400'}`}>{opt.desc}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {strategy === 'TCFA_STANDARD' && (
-        <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-indigo-800 dark:text-indigo-300">TCFA Standard Parameters</p>
-              <p className="text-[11px] text-zinc-500">K = M × (Knowledge%) — S = M × (Speed%) — K + S must equal 100%</p>
-            </div>
-            {isReadOnly && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-md">
-                🔒 Admin Defaults Enforced
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-zinc-700 dark:text-slate-300 mb-1">Knowledge % (K)</label>
-              <input
-                type="number" min={0} max={100}
-                disabled={isReadOnly}
-                value={tcfaKnowledgePct}
-                onChange={(e) => onChange({ tcfaKnowledgePct: e.target.value, tcfaSpeedPct: String(100 - Number(e.target.value)) })}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 disabled:bg-zinc-100 dark:disabled:bg-zinc-800/60 disabled:text-zinc-500 disabled:cursor-not-allowed px-3 py-2 text-sm text-zinc-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-zinc-700 dark:text-slate-300 mb-1">Speed % (S)</label>
-              <input
-                type="number" min={0} max={100}
-                disabled={isReadOnly}
-                value={tcfaSpeedPct}
-                onChange={(e) => onChange({ tcfaSpeedPct: e.target.value, tcfaKnowledgePct: String(100 - Number(e.target.value)) })}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 disabled:bg-zinc-100 dark:disabled:bg-zinc-800/60 disabled:text-zinc-500 disabled:cursor-not-allowed px-3 py-2 text-sm text-zinc-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
-          {!tcfaValid && <p className="text-[11px] font-bold text-red-600">⚠ Knowledge% + Speed% must equal 100% (currently {tcfaK + tcfaS}%)</p>}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-zinc-700 dark:text-slate-300 mb-1">Number of Speed Bands</label>
-              <input
-                type="number" min={1} max={20}
-                disabled={isReadOnly}
-                value={tcfaNumberOfBands}
-                onChange={(e) => onChange({ tcfaNumberOfBands: e.target.value })}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 disabled:bg-zinc-100 dark:disabled:bg-zinc-800/60 disabled:text-zinc-500 disabled:cursor-not-allowed px-3 py-2 text-sm text-zinc-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-zinc-700 dark:text-slate-300 mb-1">Bonus Sequence (comma-separated)</label>
-              <input
-                type="text"
-                disabled={isReadOnly}
-                value={tcfaBonusSequence}
-                onChange={(e) => onChange({ tcfaBonusSequence: e.target.value })}
-                placeholder="e.g. 5,4,3,2,1"
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 disabled:bg-zinc-100 dark:disabled:bg-zinc-800/60 disabled:text-zinc-500 disabled:cursor-not-allowed px-3 py-2 text-sm text-zinc-900 dark:text-slate-100"
-              />
-              <p className="text-[11px] text-zinc-400 mt-1">One value per band, fastest first. Count must match bands.</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {strategy === 'DYNAMIC_PERCENTAGE' && (
-        <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-indigo-800 dark:text-indigo-300">Dynamic Percentage Parameters</p>
-              <p className="text-[11px] text-zinc-500">Speed bonus decays linearly from Bmax (at t=1s) to 0 (at t=T). K + S must equal 100%.</p>
-            </div>
-            {isReadOnly && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded-md">
-                🔒 Admin Defaults Enforced
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-zinc-700 dark:text-slate-300 mb-1">Knowledge % (Pk)</label>
-              <input
-                type="number" min={0} max={100}
-                disabled={isReadOnly}
-                value={dynamicKnowledgePct}
-                onChange={(e) => onChange({ dynamicKnowledgePct: e.target.value, dynamicSpeedPct: String(100 - Number(e.target.value)) })}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 disabled:bg-zinc-100 dark:disabled:bg-zinc-800/60 disabled:text-zinc-500 disabled:cursor-not-allowed px-3 py-2 text-sm text-zinc-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-zinc-700 dark:text-slate-300 mb-1">Speed % (Ps)</label>
-              <input
-                type="number" min={0} max={100}
-                disabled={isReadOnly}
-                value={dynamicSpeedPct}
-                onChange={(e) => onChange({ dynamicSpeedPct: e.target.value, dynamicKnowledgePct: String(100 - Number(e.target.value)) })}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 disabled:bg-zinc-100 dark:disabled:bg-zinc-800/60 disabled:text-zinc-500 disabled:cursor-not-allowed px-3 py-2 text-sm text-zinc-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
-          {!dynValid && <p className="text-[11px] font-bold text-red-600">⚠ Knowledge% + Speed% must equal 100% (currently {dynK + dynS}%)</p>}
-          <div className="rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 px-3 py-2 text-[11px] text-zinc-600 dark:text-slate-300">
-            <strong>Formula:</strong> B(t) = Bmax × (T−t)/(T−1) where Bmax = S/Q, T = time limit per question
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 interface CreateForm {
+  schoolId: string;
   title: string;
   description: string;
+  assessmentType: string;
+  assessmentFormat: 'MIXED' | 'OBJECTIVE' | 'ESSAY';
+  assessmentWeight: string;
+  instructions: string;
   classId: string;
   classArmId: string;
   subjectId: string;
@@ -1247,23 +906,17 @@ interface CreateForm {
   maxQuestions: string;
   showResultImmediately: boolean;
   accessPassword: string;
-  speedBonusEnabled: boolean;
-  speedBonusTiers: SpeedBonusTier[];
-  // ── Scoring Strategy ──────────────────────────────────────────────────────
-  scoringStrategy: 'MANUAL_LEGACY' | 'TCFA_STANDARD' | 'DYNAMIC_PERCENTAGE';
-  tcfaKnowledgePct: string;
-  tcfaSpeedPct: string;
-  tcfaNumberOfBands: string;
-  tcfaBonusSequence: string;  // comma-separated e.g. "5,4,3,2,1"
-  dynamicKnowledgePct: string;
-  dynamicSpeedPct: string;
 }
-
 
 function emptyForm(): CreateForm {
   return {
+    schoolId: '',
     title: '',
     description: '',
+    assessmentType: 'EXAMINATION',
+    assessmentFormat: 'MIXED',
+    assessmentWeight: '100',
+    instructions: '',
     classId: '',
     classArmId: '',
     subjectId: '',
@@ -1283,40 +936,32 @@ function emptyForm(): CreateForm {
     maxQuestions: '',
     showResultImmediately: true,
     accessPassword: '',
-    speedBonusEnabled: false,
-    speedBonusTiers: [
-      { secondsThreshold: 2, bonusMarks: 5 },
-      { secondsThreshold: 5, bonusMarks: 4 },
-      { secondsThreshold: 7, bonusMarks: 3 },
-      { secondsThreshold: 10, bonusMarks: 2 },
-      { secondsThreshold: 11, bonusMarks: 1 },
-    ],
-    scoringStrategy: 'MANUAL_LEGACY',
-    tcfaKnowledgePct: '50',
-    tcfaSpeedPct: '50',
-    tcfaNumberOfBands: '5',
-    tcfaBonusSequence: '5,4,3,2,1',
-    dynamicKnowledgePct: '50',
-    dynamicSpeedPct: '50',
   };
 }
 
 function CreateExamModal({
   roleCode,
+  schools = [],
+  initialSchoolId = '',
   subjects,
   classes,
   sessions,
+  onSchoolChange,
   onClose,
   onCreated,
 }: {
   roleCode: string;
+  schools?: SchoolOption[];
+  initialSchoolId?: string;
   subjects: SubjectOption[];
   classes: ClassOption[];
   sessions: SessionOption[];
+  onSchoolChange?: (schoolId: string) => void;
   onClose: () => void;
   onCreated: (newExam?: { id: string; title: string }, openBulkUpload?: boolean) => void;
 }) {
-  const isTeacherRole = roleCode === 'TEACHER';
+  const isSuper = roleCode === 'SUPER_ADMIN';
+  const isTeacherRole = roleCode === 'TEACHER' || roleCode === 'FORM_TEACHER';
   const preselectSubjectId =
     isTeacherRole && subjects.length === 1 ? subjects[0].id : '';
   const preselectClassId =
@@ -1327,6 +972,7 @@ function CreateExamModal({
 
   const [form, setForm] = useState<CreateForm>(() => {
     const initial = { ...emptyForm() };
+    initial.schoolId = initialSchoolId || (schools.length === 1 ? schools[0].id : '');
     if (preselectSubjectId) initial.subjectId = preselectSubjectId;
     if (preselectClassId) initial.classId = preselectClassId;
     if (preselectSessionId) initial.sessionId = preselectSessionId;
@@ -1336,53 +982,6 @@ function CreateExamModal({
   const [termsLoading, setTermsLoading] = useState(!!form.sessionId);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [policy, setPolicy] = useState<ScoringPolicyData | null>(null);
-  const [policyLoading, setPolicyLoading] = useState(true);
-
-  useEffect(() => {
-    let isMounted = true;
-    apiFetch<ScoringPolicyData>('scoring/policy')
-      .then((pol) => {
-        if (!isMounted || !pol) return;
-        setPolicy(pol);
-        setForm((prev) => {
-          let targetStrat = prev.scoringStrategy;
-          if (pol.globalMode === 'ENFORCE_ONE_STRATEGY' && pol.enforcedStrategy) {
-            targetStrat = pol.enforcedStrategy;
-          } else if (pol.globalMode === 'ALLOW_TEACHER_CHOICE') {
-            if (pol.manualVisibility === 'HIDDEN' && targetStrat === 'MANUAL_LEGACY') {
-              if (pol.tcfaVisibility !== 'HIDDEN') {
-                targetStrat = 'TCFA_STANDARD';
-              } else if (pol.dynamicVisibility !== 'HIDDEN') {
-                targetStrat = 'DYNAMIC_PERCENTAGE';
-              }
-            }
-          }
-          return {
-            ...prev,
-            scoringStrategy: targetStrat,
-            tcfaKnowledgePct: String(pol.tcfaKnowledgePct ?? 50),
-            tcfaSpeedPct: String(pol.tcfaSpeedPct ?? 50),
-            tcfaNumberOfBands: String(pol.tcfaNumberOfBands ?? 5),
-            tcfaBonusSequence: Array.isArray(pol.tcfaBonusSequence)
-              ? pol.tcfaBonusSequence.join(',')
-              : '5,4,3,2,1',
-            dynamicKnowledgePct: String(pol.dynamicKnowledgePct ?? 50),
-            dynamicSpeedPct: String(pol.dynamicSpeedPct ?? 50),
-          };
-        });
-      })
-      .catch(() => {
-        // non-fatal
-      })
-      .finally(() => {
-        if (isMounted) setPolicyLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
   useEffect(() => {
     const targetSessionId = form.sessionId || preselectSessionId;
@@ -1410,16 +1009,12 @@ function CreateExamModal({
 
   async function changeSession(sessionId: string) {
     setForm((prev) => ({ ...prev, sessionId, termId: '' }));
-    setTerms([]);
-    if (!sessionId) return;
     setTermsLoading(true);
     try {
-      const data = await apiFetch<TermOption[]>(`academics/sessions/${sessionId}/terms`);
+      const data = await apiFetch<TermOption[]>(
+        `academics/sessions/${sessionId}/terms`,
+      );
       setTerms(data);
-      if (data.length > 0) {
-        const activeTerm = data.find((t) => (t as unknown as { isCurrent?: boolean }).isCurrent) ?? data[0];
-        setForm((prev) => ({ ...prev, termId: activeTerm.id }));
-      }
     } catch {
       setTerms([]);
     } finally {
@@ -1430,24 +1025,31 @@ function CreateExamModal({
   const selectedClass = classes.find((c) => c.id === form.classId);
   const arms = selectedClass?.arms ?? [];
 
-  const availableSubjects = form.classId
-    ? subjects.filter(
-        (s) => s.classId === form.classId || s.class?.id === form.classId,
-      )
-    : subjects;
+  const availableSubjects = subjects.filter((s) => {
+    if (!form.classId) return true;
+    return !s.classId || s.classId === form.classId;
+  });
 
-  const handleClassChange = (newClassId: string) => {
+  const handleClassChange = (classId: string) => {
+    const validSubjects = subjects.filter(
+      (s) => !s.classId || s.classId === classId,
+    );
+    const isSubjectStillValid = validSubjects.some(
+      (s) => s.id === form.subjectId,
+    );
     setForm((prev) => {
-      const validSub = subjects.find(
-        (s) =>
-          s.id === prev.subjectId &&
-          (s.classId === newClassId || s.class?.id === newClassId),
-      );
+      let autoSubjectId = prev.subjectId;
+      if (!isSubjectStillValid) {
+        autoSubjectId =
+          isTeacherRole && validSubjects.length === 1
+            ? validSubjects[0].id
+            : '';
+      }
       return {
         ...prev,
-        classId: newClassId,
+        classId,
         classArmId: '',
-        subjectId: validSub ? prev.subjectId : '',
+        subjectId: autoSubjectId,
       };
     });
   };
@@ -1460,17 +1062,24 @@ function CreateExamModal({
     form.classId &&
     form.subjectId &&
     form.termId &&
-    (form.perQuestionTimers ? true : defaultTime >= 10);
+    (!isSuper || form.schoolId || initialSchoolId || schools.length <= 1) &&
+    (form.perQuestionTimers ? true : defaultTime >= 5);
 
   async function submit(openBulkUpload = false) {
     setSubmitting(true);
     setError('');
     try {
+      const payloadSchoolId = form.schoolId || initialSchoolId || (schools.length === 1 ? schools[0].id : undefined);
       const created = await apiFetch<{ id: string; title: string }>('exams', {
         method: 'POST',
         body: JSON.stringify({
+          schoolId: payloadSchoolId,
           title: form.title.trim(),
           description: form.description.trim() || undefined,
+          assessmentType: form.assessmentType || undefined,
+          scoringMode: 'CONVENTIONAL_ACADEMIC',
+          assessmentWeight: form.assessmentWeight ? Number(form.assessmentWeight) : undefined,
+          instructions: form.instructions.trim() || undefined,
           classId: form.classId,
           armId: form.classArmId || undefined,
           subjectId: form.subjectId,
@@ -1496,32 +1105,6 @@ function CreateExamModal({
             : undefined,
           showResultImmediately: form.showResultImmediately,
           accessPassword: form.accessPassword.trim() || undefined,
-          speedBonusEnabled: form.speedBonusEnabled,
-          speedBonusTiers: form.speedBonusEnabled
-            ? form.speedBonusTiers
-                .map((t) => ({
-                  secondsThreshold: Number(t.secondsThreshold),
-                  bonusMarks: Number(t.bonusMarks),
-                }))
-                .filter((t) => t.secondsThreshold > 0 && t.bonusMarks > 0)
-            : undefined,
-          // Scoring strategy
-          scoringStrategy: form.scoringStrategy !== 'MANUAL_LEGACY'
-            ? form.scoringStrategy
-            : undefined,
-          ...(form.scoringStrategy === 'TCFA_STANDARD' && {
-            tcfaKnowledgePct: Number(form.tcfaKnowledgePct),
-            tcfaSpeedPct: Number(form.tcfaSpeedPct),
-            tcfaNumberOfBands: Number(form.tcfaNumberOfBands),
-            tcfaBonusSequence: form.tcfaBonusSequence
-              .split(',')
-              .map((n) => Number(n.trim()))
-              .filter((n) => !isNaN(n)),
-          }),
-          ...(form.scoringStrategy === 'DYNAMIC_PERCENTAGE' && {
-            dynamicKnowledgePct: Number(form.dynamicKnowledgePct),
-            dynamicSpeedPct: Number(form.dynamicSpeedPct),
-          }),
         }),
       });
       onCreated(created, openBulkUpload);
@@ -1541,7 +1124,7 @@ function CreateExamModal({
   return (
     <Modal
       open
-      title="New exam"
+      title="Create Assessment / Examination"
       onClose={onClose}
       size="3xl"
       footer={
@@ -1558,13 +1141,34 @@ function CreateExamModal({
             Create & Bulk Upload Questions 📥
           </Button>
           <Button onClick={() => void submit(false)} disabled={!canSubmit} loading={submitting}>
-            Create exam
+            Create Assessment
           </Button>
         </>
       }
     >
       <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
         {error && <ErrorBanner message={error} />}
+
+        {isSuper && schools.length > 1 && (
+          <div className="rounded-2xl border border-blue-200/80 bg-blue-50/50 p-3.5 dark:border-blue-900/60 dark:bg-blue-950/20">
+            <Select
+              label="Target School (Super Admin Selection)"
+              value={form.schoolId}
+              onChange={(e) => {
+                const sid = e.target.value;
+                setForm({ ...form, schoolId: sid, classId: '', subjectId: '', sessionId: '', termId: '' });
+                onSchoolChange?.(sid);
+              }}
+            >
+              <option value="">Select a school</option>
+              {schools.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
 
         {isTeacherRole && (subjects.length === 0 || classes.length === 0) && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
@@ -1574,8 +1178,41 @@ function CreateExamModal({
           </div>
         )}
 
+        {/* Assessment Type & Scope Configuration */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+          <Select
+            label="Assessment Category"
+            value={form.assessmentType}
+            onChange={(e) => setForm({ ...form, assessmentType: e.target.value })}
+          >
+            {ASSESSMENT_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </Select>
+          <Select
+            label="Assessment Question Format"
+            value={form.assessmentFormat}
+            onChange={(e) => setForm({ ...form, assessmentFormat: e.target.value as 'MIXED' | 'OBJECTIVE' | 'ESSAY' })}
+          >
+            <option value="MIXED">Mixed (Objectives MCQ + Essay Theory)</option>
+            <option value="OBJECTIVE">Objectives (MCQ) Only</option>
+            <option value="ESSAY">Essay / Theory Only (AI Graded)</option>
+          </Select>
+          <Input
+            label="Weight in Term Score (%)"
+            type="number"
+            min={1}
+            max={100}
+            value={form.assessmentWeight}
+            onChange={(e) => setForm({ ...form, assessmentWeight: e.target.value })}
+            placeholder="e.g. 100 for exam, 20 for CA"
+          />
+        </div>
+
         <Input
-          label="Title"
+          label="Assessment Title"
           value={form.title}
           onChange={(e) => setForm({ ...form, title: e.target.value })}
           placeholder="e.g. 2026 First Term Mathematics Exam"
@@ -1584,6 +1221,12 @@ function CreateExamModal({
           label="Description (optional)"
           value={form.description}
           onChange={(e) => setForm({ ...form, description: e.target.value })}
+        />
+        <Textarea
+          label="Assessment Instructions / Student Preamble (optional)"
+          value={form.instructions}
+          onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+          placeholder="Special instructions visible to students before starting…"
         />
 
         <div className="grid grid-cols-2 gap-3">
@@ -1696,36 +1339,6 @@ function CreateExamModal({
           </p>
         </div>
 
-        {/* Scoring Strategy Configuration */}
-        <ScoringStrategySection
-          strategy={form.scoringStrategy}
-          onStrategyChange={(s) => setForm({ ...form, scoringStrategy: s })}
-          tcfaKnowledgePct={form.tcfaKnowledgePct}
-          tcfaSpeedPct={form.tcfaSpeedPct}
-          tcfaNumberOfBands={form.tcfaNumberOfBands}
-          tcfaBonusSequence={form.tcfaBonusSequence}
-          dynamicKnowledgePct={form.dynamicKnowledgePct}
-          dynamicSpeedPct={form.dynamicSpeedPct}
-          onChange={(fields) => setForm((prev) => ({ ...prev, ...fields }))}
-          policy={policy}
-          loadingPolicy={policyLoading}
-        />
-
-        {/* Speed Bonus — only for MANUAL_LEGACY */}
-        {form.scoringStrategy === 'MANUAL_LEGACY' && (
-          <SpeedBonusTierConfig
-            enabled={form.speedBonusEnabled}
-            onToggle={(enabled) => setForm({ ...form, speedBonusEnabled: enabled })}
-            tiers={form.speedBonusTiers}
-            onChangeTiers={(tiers) => setForm({ ...form, speedBonusTiers: tiers })}
-          />
-        )}
-
-        <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
-          One question at a time with per-question timers and no backtracking —
-          enforced by platform policy.
-        </div>
-
         {/* Per-Question Timing Toggle Box */}
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 p-4 space-y-3">
           <label className="flex items-start gap-3 cursor-pointer">
@@ -1740,7 +1353,7 @@ function CreateExamModal({
                 Automatic synchronized per-question timing
               </span>
               <span className="text-xs text-zinc-500 dark:text-slate-400 block mt-0.5">
-                Calculated automatically from Total Duration ÷ Question Count (Recommended for standard synchronized TCFA assessments).
+                Calculated automatically from Total Duration ÷ Question Count.
               </span>
             </div>
           </label>
@@ -1766,7 +1379,7 @@ function CreateExamModal({
         </div>
 
         <div className="flex flex-wrap gap-4">
-          <label className="flex items-center gap-2 text-sm text-zinc-700">
+          <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
             <input
               type="checkbox"
               checked={form.shuffleQuestions}
@@ -1775,7 +1388,7 @@ function CreateExamModal({
             />
             Shuffle questions
           </label>
-          <label className="flex items-center gap-2 text-sm text-zinc-700">
+          <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
             <input
               type="checkbox"
               checked={form.shuffleOptions}
@@ -1801,9 +1414,9 @@ function CreateExamModal({
           />
         </div>
 
-        <div className="rounded-lg border border-zinc-200 p-3">
-          <p className="mb-2 text-sm font-semibold text-zinc-900">
-            Scoring
+        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3">
+          <p className="mb-2 text-sm font-semibold text-zinc-900 dark:text-white">
+            Scoring & Pass Criteria
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Input
@@ -1843,7 +1456,7 @@ function CreateExamModal({
               onChange={(e) => setForm({ ...form, timeoutScore: e.target.value })}
             />
           </div>
-          <label className="mt-2 flex items-center gap-2 text-sm text-zinc-700">
+          <label className="mt-2 flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
             <input
               type="checkbox"
               checked={form.showResultImmediately}
@@ -1863,11 +1476,16 @@ function CreateExamModal({
   );
 }
 
+
 /* -------------------------------------------------------------- edit form */
 
 interface EditForm {
   title: string;
   description: string;
+  assessmentType: string;
+  assessmentFormat: 'MIXED' | 'OBJECTIVE' | 'ESSAY';
+  assessmentWeight: string;
+  instructions: string;
   classArmId: string;
   durationMinutes: string;
   perQuestionTimers: boolean;
@@ -1883,26 +1501,16 @@ interface EditForm {
   maxQuestions: string;
   showResultImmediately: boolean;
   accessPassword: string;
-  speedBonusEnabled: boolean;
-  speedBonusTiers: SpeedBonusTier[];
-  // ── Scoring Strategy ──────────────────────────────────────────────────────
-  scoringStrategy: ScoringStrategyType;
-  tcfaKnowledgePct: string;
-  tcfaSpeedPct: string;
-  tcfaNumberOfBands: string;
-  tcfaBonusSequence: string;
-  dynamicKnowledgePct: string;
-  dynamicSpeedPct: string;
 }
 
 function examToEditForm(exam: ExamDetail): EditForm {
-  const parsedTiers = parseSpeedBonusTiers(exam.speedBonusTiers);
-  const snap = (exam as unknown as { scoringSnapshot?: Record<string, unknown> | null }).scoringSnapshot;
-  const strat = ((exam as unknown as { scoringStrategy?: string | null }).scoringStrategy as ScoringStrategyType) ?? 'MANUAL_LEGACY';
-
   return {
     title: exam.title,
     description: exam.description ?? '',
+    assessmentType: exam.assessmentType ?? 'EXAMINATION',
+    assessmentFormat: 'MIXED',
+    assessmentWeight: exam.assessmentWeight != null ? String(exam.assessmentWeight) : '100',
+    instructions: exam.instructions ?? '',
     classArmId: exam.classArm?.id ?? '',
     durationMinutes: String(Math.round((exam.durationSeconds ?? 1800) / 60)),
     perQuestionTimers: exam.perQuestionTimers ?? true,
@@ -1922,26 +1530,6 @@ function examToEditForm(exam: ExamDetail): EditForm {
     maxQuestions: exam.maxQuestions != null ? String(exam.maxQuestions) : '',
     showResultImmediately: exam.showResultImmediately ?? true,
     accessPassword: exam.accessPassword ?? '',
-    speedBonusEnabled: exam.speedBonusEnabled ?? false,
-    speedBonusTiers:
-      parsedTiers.length > 0
-        ? parsedTiers
-        : [
-            { secondsThreshold: 2, bonusMarks: 5 },
-            { secondsThreshold: 5, bonusMarks: 4 },
-            { secondsThreshold: 7, bonusMarks: 3 },
-            { secondsThreshold: 10, bonusMarks: 2 },
-            { secondsThreshold: 11, bonusMarks: 1 },
-          ],
-    scoringStrategy: strat,
-    tcfaKnowledgePct: String(snap?.knowledgePercentage ?? 50),
-    tcfaSpeedPct: String(snap?.speedPercentage ?? 50),
-    tcfaNumberOfBands: String(snap?.numberOfBands ?? 5),
-    tcfaBonusSequence: Array.isArray(snap?.bonusSequence)
-      ? (snap.bonusSequence as number[]).join(',')
-      : '5,4,3,2,1',
-    dynamicKnowledgePct: String(snap?.knowledgePercentage ?? 50),
-    dynamicSpeedPct: String(snap?.speedPercentage ?? 50),
   };
 }
 
@@ -1959,38 +1547,15 @@ function EditExamModal({
   const [form, setForm] = useState<EditForm>(() => examToEditForm(exam));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [policy, setPolicy] = useState<ScoringPolicyData | null>(null);
-  const [policyLoading, setPolicyLoading] = useState(true);
 
-  useEffect(() => {
-    let isMounted = true;
-    const schoolId = exam.school?.id ?? (exam as unknown as { schoolId?: string }).schoolId;
-    const qs = schoolId ? `?schoolId=${schoolId}` : '';
-    apiFetch<ScoringPolicyData>(`scoring/policy${qs}`)
-      .then((pol) => {
-        if (!isMounted || !pol) return;
-        setPolicy(pol);
-      })
-      .catch(() => {
-        // non-fatal
-      })
-      .finally(() => {
-        if (isMounted) setPolicyLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [exam]);
-
-  const selectedClass = classes.find((c) => c.id === exam.class.id);
+  const selectedClass = classes.find((c) => c.id === exam.class?.id);
   const arms = selectedClass?.arms ?? [];
   const defaultTime = form.defaultTimeLimitSeconds
     ? Number(form.defaultTimeLimitSeconds)
     : 0;
   const canSubmit =
     form.title.trim() &&
-    (form.perQuestionTimers ? true : defaultTime >= 10);
+    (form.perQuestionTimers ? true : defaultTime >= 5);
 
   async function submit() {
     setSubmitting(true);
@@ -2001,6 +1566,10 @@ function EditExamModal({
         body: JSON.stringify({
           title: form.title.trim(),
           description: form.description.trim() || undefined,
+          assessmentType: form.assessmentType || undefined,
+          scoringMode: 'CONVENTIONAL_ACADEMIC',
+          assessmentWeight: form.assessmentWeight ? Number(form.assessmentWeight) : undefined,
+          instructions: form.instructions.trim() || undefined,
           examDate: form.startTime ? new Date(form.startTime).toISOString() : null,
           startTime: form.startTime ? new Date(form.startTime).toISOString() : null,
           durationSeconds: Number(form.durationMinutes || 30) * 60,
@@ -2023,31 +1592,6 @@ function EditExamModal({
             : undefined,
           showResultImmediately: form.showResultImmediately,
           accessPassword: form.accessPassword.trim() || null,
-          speedBonusEnabled: form.speedBonusEnabled,
-          speedBonusTiers: form.speedBonusEnabled
-            ? form.speedBonusTiers
-                .map((t) => ({
-                  secondsThreshold: Number(t.secondsThreshold),
-                  bonusMarks: Number(t.bonusMarks),
-                }))
-                .filter((t) => t.secondsThreshold > 0 && t.bonusMarks > 0)
-            : null,
-          scoringStrategy: form.scoringStrategy !== 'MANUAL_LEGACY'
-            ? form.scoringStrategy
-            : undefined,
-          ...(form.scoringStrategy === 'TCFA_STANDARD' && {
-            tcfaKnowledgePct: Number(form.tcfaKnowledgePct),
-            tcfaSpeedPct: Number(form.tcfaSpeedPct),
-            tcfaNumberOfBands: Number(form.tcfaNumberOfBands),
-            tcfaBonusSequence: form.tcfaBonusSequence
-              .split(',')
-              .map((n) => Number(n.trim()))
-              .filter((n) => !isNaN(n)),
-          }),
-          ...(form.scoringStrategy === 'DYNAMIC_PERCENTAGE' && {
-            dynamicKnowledgePct: Number(form.dynamicKnowledgePct),
-            dynamicSpeedPct: Number(form.dynamicSpeedPct),
-          }),
         }),
       });
       onSaved(updated);
@@ -2067,7 +1611,7 @@ function EditExamModal({
   return (
     <Modal
       open
-      title={`Edit exam · ${exam.title}`}
+      title={`Edit Assessment / Exam · ${exam.title}`}
       onClose={onClose}
       size="3xl"
       footer={
@@ -2084,8 +1628,41 @@ function EditExamModal({
       <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
         {error && <ErrorBanner message={error} />}
 
+        {/* Assessment Type & Scope Configuration */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+          <Select
+            label="Assessment Category"
+            value={form.assessmentType}
+            onChange={(e) => setForm({ ...form, assessmentType: e.target.value })}
+          >
+            {ASSESSMENT_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </Select>
+          <Select
+            label="Assessment Question Format"
+            value={form.assessmentFormat}
+            onChange={(e) => setForm({ ...form, assessmentFormat: e.target.value as 'MIXED' | 'OBJECTIVE' | 'ESSAY' })}
+          >
+            <option value="MIXED">Mixed (Objectives MCQ + Essay Theory)</option>
+            <option value="OBJECTIVE">Objectives (MCQ) Only</option>
+            <option value="ESSAY">Essay / Theory Only (AI Graded)</option>
+          </Select>
+          <Input
+            label="Weight in Term Score (%)"
+            type="number"
+            min={1}
+            max={100}
+            value={form.assessmentWeight}
+            onChange={(e) => setForm({ ...form, assessmentWeight: e.target.value })}
+            placeholder="e.g. 100 for exam, 20 for CA"
+          />
+        </div>
+
         <Input
-          label="Title"
+          label="Assessment Title"
           value={form.title}
           onChange={(e) => setForm({ ...form, title: e.target.value })}
         />
@@ -2096,6 +1673,13 @@ function EditExamModal({
           onChange={(e) =>
             setForm({ ...form, description: e.target.value })
           }
+        />
+
+        <Textarea
+          label="Assessment Instructions / Student Preamble (optional)"
+          value={form.instructions}
+          onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+          placeholder="Special instructions visible to students before starting…"
         />
 
         <Input
@@ -2143,31 +1727,6 @@ function EditExamModal({
           </p>
         </div>
 
-        {/* Scoring Strategy Configuration */}
-        <ScoringStrategySection
-          strategy={form.scoringStrategy}
-          onStrategyChange={(s) => setForm({ ...form, scoringStrategy: s })}
-          tcfaKnowledgePct={form.tcfaKnowledgePct}
-          tcfaSpeedPct={form.tcfaSpeedPct}
-          tcfaNumberOfBands={form.tcfaNumberOfBands}
-          tcfaBonusSequence={form.tcfaBonusSequence}
-          dynamicKnowledgePct={form.dynamicKnowledgePct}
-          dynamicSpeedPct={form.dynamicSpeedPct}
-          onChange={(fields) => setForm((prev) => ({ ...prev, ...fields }))}
-          policy={policy}
-          loadingPolicy={policyLoading}
-        />
-
-        {/* Speed Bonus Configuration — only for MANUAL_LEGACY */}
-        {form.scoringStrategy === 'MANUAL_LEGACY' && (
-          <SpeedBonusTierConfig
-            enabled={form.speedBonusEnabled}
-            onToggle={(enabled) => setForm({ ...form, speedBonusEnabled: enabled })}
-            tiers={form.speedBonusTiers}
-            onChangeTiers={(tiers) => setForm({ ...form, speedBonusTiers: tiers })}
-          />
-        )}
-
         {/* Per-Question Timing Toggle Box */}
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 p-4 space-y-3">
           <label className="flex items-start gap-3 cursor-pointer">
@@ -2184,7 +1743,7 @@ function EditExamModal({
                 Automatic synchronized per-question timing
               </span>
               <span className="text-xs text-zinc-500 dark:text-slate-400 block mt-0.5">
-                Calculated automatically from Total Duration ÷ Question Count (Recommended for standard synchronized TCFA assessments).
+                Calculated automatically from Total Duration ÷ Question Count.
               </span>
             </div>
           </label>
@@ -2210,7 +1769,7 @@ function EditExamModal({
         </div>
 
         <div className="flex flex-wrap gap-4">
-          <label className="flex items-center gap-2 text-sm text-zinc-700">
+          <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
             <input
               type="checkbox"
               checked={form.shuffleQuestions}
@@ -2219,88 +1778,89 @@ function EditExamModal({
             />
             Shuffle questions
           </label>
-          <label className="flex items-center gap-2 text-sm text-zinc-700">
+          <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
             <input
               type="checkbox"
               checked={form.shuffleOptions}
               onChange={() => toggle('shuffleOptions')}
               className="h-4 w-4 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
             />
-            Shuffle options
+            Shuffle answer options
           </label>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <Input
-            label="Starts at"
+            label="Start time (optional)"
             type="datetime-local"
             value={form.startTime}
             onChange={(e) => setForm({ ...form, startTime: e.target.value })}
           />
           <Input
-            label="Ends at"
+            label="End time (optional)"
             type="datetime-local"
             value={form.endTime}
             onChange={(e) => setForm({ ...form, endTime: e.target.value })}
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <Input
-            label="Pass mark"
-            type="number"
-            min={0}
-            value={form.passMark}
-            onChange={(e) => setForm({ ...form, passMark: e.target.value })}
-          />
-          <Input
-            label="Correct score"
-            type="number"
-            min={0}
-            step="0.5"
-            placeholder="None"
-            value={form.correctScore}
-            onChange={(e) =>
-              setForm({ ...form, correctScore: e.target.value })
-            }
-          />
-          <Input
-            label="Wrong deduction"
-            type="number"
-            min={0}
-            step="0.5"
-            placeholder="None"
-            value={form.wrongDeduction}
-            onChange={(e) =>
-              setForm({ ...form, wrongDeduction: e.target.value })
-            }
-          />
+        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3">
+          <p className="mb-2 text-sm font-semibold text-zinc-900 dark:text-white">
+            Scoring & Pass Criteria
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Pass mark (%)"
+              type="number"
+              min={0}
+              max={100}
+              value={form.passMark}
+              onChange={(e) => setForm({ ...form, passMark: e.target.value })}
+            />
+            <Input
+              label="Marks per correct answer"
+              type="number"
+              min={0}
+              step="0.5"
+              placeholder="Use question marks"
+              value={form.correctScore}
+              onChange={(e) => setForm({ ...form, correctScore: e.target.value })}
+            />
+            <Input
+              label="Wrong answer deduction"
+              type="number"
+              min={0}
+              step="0.5"
+              placeholder="None"
+              value={form.wrongDeduction}
+              onChange={(e) =>
+                setForm({ ...form, wrongDeduction: e.target.value })
+              }
+            />
+            <Input
+              label="Timeout score"
+              type="number"
+              min={0}
+              step="0.5"
+              value={form.timeoutScore}
+              onChange={(e) => setForm({ ...form, timeoutScore: e.target.value })}
+            />
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={form.showResultImmediately}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  showResultImmediately: e.target.checked,
+                })
+              }
+              className="h-4 w-4 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            Show result immediately after submission
+          </label>
         </div>
-
-        <div>
-          <Input
-            label="Timeout score"
-            type="number"
-            min={0}
-            step="0.5"
-            value={form.timeoutScore}
-            onChange={(e) =>
-              setForm({ ...form, timeoutScore: e.target.value })
-            }
-          />
-        </div>
-
-        <label className="flex items-center gap-2 text-sm text-zinc-700">
-          <input
-            type="checkbox"
-            checked={form.showResultImmediately}
-            onChange={(e) =>
-              setForm({ ...form, showResultImmediately: e.target.checked })
-            }
-            className="h-4 w-4 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
-          />
-          Show result immediately after submission
-        </label>
       </div>
     </Modal>
   );
@@ -2707,86 +2267,68 @@ function ExamDetailModal({
           );
         })()}
 
-        {Boolean(exam.speedBonusEnabled) ? (() => {
-          const normalizedTiers = parseSpeedBonusTiers(exam.speedBonusTiers);
-          if (normalizedTiers.length === 0) return null;
-
-          return (
-            <div className="rounded-2xl border border-amber-300 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30 p-4 space-y-3 shadow-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-base">⚡</span>
-                  <span className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300">
-                    Cognitive Fluency &amp; Speed Bonus Marks (TCFA Principle)
-                  </span>
-                </div>
-                <span className="rounded-full bg-amber-100 dark:bg-amber-900/50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                  Active
-                </span>
-              </div>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                Awards sequential additional marks for correct answers completed within specific time thresholds:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {normalizedTiers.map((tier, idx) => (
-                  <span
-                    key={idx}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs font-bold text-zinc-800 dark:text-zinc-200 shadow-sm border border-amber-200 dark:border-zinc-700"
-                  >
-                    <span className="text-zinc-500 dark:text-zinc-400">≤ {tier.secondsThreshold}s:</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-black">
-                      +{tier.bonusMarks} marks
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          );
-        })() : null}
-
         {exam.description && (
           <p className="text-sm text-zinc-600 dark:text-zinc-300">{exam.description}</p>
         )}
 
-        <div>
-          <p className="mb-2 text-sm font-semibold text-zinc-900 dark:text-white">
-            Questions ({exam._count?.questions ?? exam._count?.examQuestions ?? 0}) · Total Marks:{' '}
-            {Number(exam.totalMarks ?? 0)}
-          </p>
-          {(exam.examQuestions ?? exam.questions ?? []).length === 0 ? (
-            <EmptyState
-              title="No questions yet"
-              description="Add questions or import them from another exam."
-            />
-          ) : (
-            <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
-              {(() => {
-                const questionList = exam.examQuestions ?? exam.questions ?? [];
-                const totalQCount = questionList.length || Number(exam._count?.questions ?? exam._count?.examQuestions ?? 1);
-                const examDuration = exam.durationSeconds ?? exam.totalDurationSeconds ?? 1800;
-                const calculatedPerQ = Math.floor(examDuration / Math.max(1, totalQCount));
-                const defaultExamPerQ = exam.perQuestionTimeSeconds && exam.perQuestionTimeSeconds > 0
-                  ? exam.perQuestionTimeSeconds
-                  : calculatedPerQ > 0
-                    ? calculatedPerQ
-                    : 60;
+        {(() => {
+          const questionList = exam.examQuestions ?? exam.questions ?? [];
+          const totalQCount = questionList.length || Number(exam._count?.questions ?? exam._count?.examQuestions ?? 0);
+          const examDuration = exam.durationSeconds ?? exam.totalDurationSeconds ?? 1800;
+          const calculatedPerQ = Math.floor(examDuration / Math.max(1, totalQCount));
+          const defaultExamPerQ = exam.perQuestionTimeSeconds && exam.perQuestionTimeSeconds > 0
+            ? exam.perQuestionTimeSeconds
+            : calculatedPerQ > 0
+              ? calculatedPerQ
+              : 60;
 
-                return questionList.map((row, idx) => {
+          const effectiveTotalMarks = questionList.length > 0
+            ? questionList.reduce((sum, q) => {
+                const rawMarks = Number(q.marks ?? q.question?.marks ?? 1);
+                const examCorrect = Number(exam.correctScore ?? 1);
+                const qMarks = rawMarks !== 1 ? rawMarks : examCorrect;
+                return sum + qMarks;
+              }, 0)
+            : Number(exam.totalMarks ?? 0);
+
+          return (
+            <div>
+              <p className="mb-2 text-sm font-semibold text-zinc-900 dark:text-white">
+                Questions ({totalQCount}) · Total Marks: {effectiveTotalMarks}
+              </p>
+              {questionList.length === 0 ? (
+                <EmptyState
+                  title="No questions yet"
+                  description="Add questions or import them from another exam."
+                />
+              ) : (
+                <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+                  {questionList.map((row, idx) => {
                   const qText = row.question?.text ?? row.questionText ?? 'Question';
                   const qDiff = row.question?.difficulty ?? row.difficultyLevel ?? 'MEDIUM';
                   const rawMarks = Number(row.marks ?? row.question?.marks ?? 1);
-                  const multiplier = Number(exam.correctScore ?? 1);
-                  const qMarks = rawMarks * multiplier;
+                  const examCorrect = Number(exam.correctScore ?? 1);
+                  const qMarks = rawMarks !== 1 ? rawMarks : examCorrect;
                   const qCustomTime = exam.perQuestionTimers && row.timeLimitSeconds && row.timeLimitSeconds > 0
                     ? row.timeLimitSeconds
                     : (row.question?.timeLimitSeconds && exam.perQuestionTimers ? row.question.timeLimitSeconds : null);
                   const qTime = qCustomTime ?? defaultExamPerQ;
                   const seq = row.sequenceOrder ?? (idx + 1);
+
+                  const expAns = row.expectedAnswer ?? (row.question as unknown as Record<string, string>)?.expectedAnswer;
+                  const markingGuide = row.markingGuidance ?? (row.question as unknown as Record<string, string>)?.markingGuidance;
+
                   const optA = row.optionA ?? (row.question as unknown as Record<string, string>)?.optionA;
                   const optB = row.optionB ?? (row.question as unknown as Record<string, string>)?.optionB;
                   const optC = row.optionC ?? (row.question as unknown as Record<string, string>)?.optionC;
                   const optD = row.optionD ?? (row.question as unknown as Record<string, string>)?.optionD;
                   const ans = row.correctAnswer ?? (row.question as unknown as Record<string, string>)?.correctAnswer;
+
+                  const isEssay =
+                    (row.questionType ?? row.question?.questionType) === 'ESSAY' ||
+                    Boolean(expAns) ||
+                    Boolean(markingGuide) ||
+                    (!optA && !optB);
 
                   return (
                     <li key={row.id ?? idx} className="p-3.5 hover:bg-zinc-50/60 transition dark:hover:bg-zinc-800/40">
@@ -2795,9 +2337,32 @@ function ExamDetailModal({
                           Q{seq}
                         </span>
                         <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isEssay ? (
+                              <Badge color="purple">📝 Essay / Theory</Badge>
+                            ) : (
+                              <Badge color="indigo">🔘 Objective (MCQ)</Badge>
+                            )}
+                          </div>
                           <p className="text-sm font-medium text-zinc-900 dark:text-slate-100">{qText}</p>
 
-                          {(optA || optB) && (
+                          {isEssay ? (
+                            <div className="rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 p-3 space-y-2 text-xs">
+                              {expAns && (
+                                <div className="rounded-lg bg-white dark:bg-zinc-800 p-2.5 border border-purple-100 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200">
+                                  <strong className="text-purple-900 dark:text-purple-300 block mb-1">
+                                    💡 Expected / Model Answer (For AI & Teacher Grading):
+                                  </strong>
+                                  <p className="whitespace-pre-wrap leading-relaxed">{expAns}</p>
+                                </div>
+                              )}
+                              {markingGuide && (
+                                <div className="rounded-lg bg-zinc-50 dark:bg-zinc-800/60 p-2 border border-zinc-200/60 dark:border-zinc-700/60 text-zinc-600 dark:text-zinc-300">
+                                  <strong className="text-zinc-700 dark:text-zinc-200">Marking Guidance:</strong> {markingGuide}
+                                </div>
+                              )}
+                            </div>
+                          ) : (optA || optB) ? (
                             <div className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
                               {optA && (
                                 <div className={`rounded px-2.5 py-1.5 border ${ans === 'A' ? 'border-emerald-500 bg-emerald-50 font-bold text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200' : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-800/40'}`}>
@@ -2820,7 +2385,7 @@ function ExamDetailModal({
                                 </div>
                               )}
                             </div>
-                          )}
+                          ) : null}
 
                           <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
                             <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
@@ -2830,7 +2395,7 @@ function ExamDetailModal({
                             <span>{qMarks} mark{qMarks === 1 ? '' : 's'}</span>
                             <span>·</span>
                             <span>{qTime}s timer{qCustomTime ? ' (custom)' : ''}</span>
-                            {ans && (
+                            {!isEssay && ans && (
                               <>
                                 <span>·</span>
                                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
@@ -2843,11 +2408,12 @@ function ExamDetailModal({
                       </div>
                     </li>
                   );
-                });
-              })()}
-            </ul>
-          )}
-        </div>
+                })}
+              </ul>
+            )}
+          </div>
+        );
+      })()}
 
         <div>
           <div className="mb-2 flex items-center justify-between">
@@ -3100,9 +2666,14 @@ interface InspectReviewAnswer {
   optionC?: string | null;
   optionD?: string | null;
   correctAnswer?: string | null;
+  essayText?: string | null;
+  gradingStatus?: string | null;
+  teacherScore?: number | null;
+  teacherFeedback?: string | null;
   question?: {
     id?: string;
     questionText?: string;
+    questionType?: string;
     optionA?: string | null;
     optionB?: string | null;
     optionC?: string | null;
@@ -3305,80 +2876,97 @@ function StudentAttemptInspectModal({
                   </div>
                 </div>
               </div>
-            ) : (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-5 shadow-xs dark:border-emerald-900/50 dark:bg-emerald-950/40">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-xl font-bold text-white shadow-xs">
-                    ✓
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-extrabold text-emerald-950 dark:text-emerald-200">
-                      Assessment Completed · All {totalQuestions} Questions Processed
-                    </h4>
-                    <p className="mt-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                      Final Score: {Math.min(Number(data.totalMarks) || 100, Number((Number(data.totalMarksObtained) + Number(data.totalSpeedBonus ?? 0)).toFixed(2)))} / {Number(data.totalMarks)} marks ({data.accuracyScore}% accuracy) · Total Time: {data.totalTimeSpentSeconds}s · Fluency: {data.cognitiveResult?.fluencyLevel ?? 'STANDARD'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
+            ) : (() => {
+                const hasPendingEssays = data.answers?.some(
+                  (a) =>
+                    (a.question?.questionType === 'ESSAY' || a.essayText != null) &&
+                    a.gradingStatus !== 'TEACHER_GRADED' &&
+                    a.teacherScore == null,
+                ) ?? false;
+                const pendingEssaysCount = data.answers?.filter(
+                  (a) =>
+                    (a.question?.questionType === 'ESSAY' || a.essayText != null) &&
+                    a.gradingStatus !== 'TEACHER_GRADED' &&
+                    a.teacherScore == null,
+                ).length ?? 0;
 
-            {/* Telemetry Stats Grid */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7 text-center">
+                return hasPendingEssays ? (
+                  <div className="rounded-2xl border border-purple-200 bg-purple-50/90 p-5 shadow-xs dark:border-purple-900/50 dark:bg-purple-950/40">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-600 text-xl font-bold text-white shadow-xs">
+                        ⏳
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-extrabold text-purple-950 dark:text-purple-200">
+                          Written Assessment Submitted · Under Academic Review
+                        </h4>
+                        <p className="mt-0.5 text-xs font-semibold text-purple-800 dark:text-purple-300">
+                          {pendingEssaysCount} essay question(s) awaiting teacher review and AI advisory scoring. Total time: {data.totalTimeSpentSeconds}s.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-5 shadow-xs dark:border-emerald-900/50 dark:bg-emerald-950/40">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-xl font-bold text-white shadow-xs">
+                        ✓
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-extrabold text-emerald-950 dark:text-emerald-200">
+                          Assessment Completed · All {totalQuestions} Questions Processed
+                        </h4>
+                        <p className="mt-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                          Final Score: {parseFloat((Number(data.totalMarksObtained) || 0).toFixed(2))} / {Number(data.totalMarks)} marks ({Math.round(Number(data.accuracyScore))}% score) · Total Time: {data.totalTimeSpentSeconds}s
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+            {/* Clean Telemetry Stats Grid */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6 text-center">
               <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs dark:border-zinc-800 dark:bg-zinc-800/60">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Questions</p>
                 <p className="mt-1 text-xl font-black text-zinc-900 dark:text-white">{completedCount} / {totalQuestions}</p>
                 <span className="text-[10px] text-zinc-400">{answeredList.length} answered · {timedOutList.length} timed out</span>
               </div>
               <div className="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3.5 shadow-xs dark:border-indigo-900/30 dark:bg-indigo-950/30">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Knowledge Score</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Academic Score</p>
                 <p className="mt-1 text-xl font-black text-indigo-700 dark:text-indigo-300">
                   {parseFloat((Number(data.totalMarksObtained) || 0).toFixed(2))}
                 </p>
-                <span className="text-[10px] text-indigo-400/80">Academic knowledge</span>
-              </div>
-              <div className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5 shadow-xs dark:border-amber-900/30 dark:bg-amber-950/30">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Speed Score</p>
-                <p className="mt-1 text-xl font-black text-amber-700 dark:text-amber-300">
-                  +{parseFloat((Number(data.totalSpeedBonus) || 0).toFixed(2))} pts
-                </p>
-                <span className="text-[10px] text-amber-500/80">Pacing &amp; fluency</span>
+                <span className="text-[10px] text-indigo-500">/ {Number(data.totalMarks)} marks</span>
               </div>
               <div className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3.5 shadow-xs dark:border-emerald-900/30 dark:bg-emerald-950/30">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Final TCFA Score</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Correct</p>
                 <p className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-300">
-                  {Math.min(Number(data.totalMarks) || 100, Number((Number(data.totalMarksObtained) + Number(data.totalSpeedBonus ?? 0)).toFixed(2)))} / {Number(data.totalMarks)}
+                  {data.totalCorrect}
                 </p>
-                <span className="text-[10px] text-emerald-500/80">Knowledge + Speed</span>
-              </div>
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-3.5 shadow-xs dark:border-blue-900/30 dark:bg-blue-950/30">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">Accuracy</p>
-                <p className="mt-1 text-xl font-black text-blue-700 dark:text-blue-300">
-                  {Math.round(Number(data.accuracyScore))}%
-                </p>
-                <span className="text-[10px] text-blue-400/80">{data.totalCorrect} correct</span>
+                <span className="text-[10px] text-emerald-500/80">of {answeredList.length} answered</span>
               </div>
               <div className="rounded-2xl border border-rose-100 bg-rose-50/50 p-3.5 shadow-xs dark:border-rose-900/30 dark:bg-rose-950/30">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Wrong Deduct</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Incorrect</p>
                 <p className="mt-1 text-xl font-black text-rose-700 dark:text-rose-300">
-                  {(() => {
-                    const incorrectCount = Math.max(0, (data.totalAnswered ?? answeredList.length) - data.totalCorrect);
-                    const wDeduct = Number(data.exam?.wrongDeduction ?? 0);
-                    const totalDeduct = Number((incorrectCount * wDeduct).toFixed(2));
-                    return totalDeduct > 0 ? `-${totalDeduct}` : '0';
-                  })()}
+                  {Math.max(0, (data.totalAnswered ?? answeredList.length) - data.totalCorrect)}
                 </p>
-                <span className="text-[10px] text-rose-500/80">
-                  {data.exam?.wrongDeduction ? `-${data.exam.wrongDeduction}/wrong` : '0 penalty'}
-                </span>
+                <span className="text-[10px] text-rose-500/80">wrong answers</span>
+              </div>
+              <div className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5 shadow-xs dark:border-amber-900/30 dark:bg-amber-950/30">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Timeouts</p>
+                <p className="mt-1 text-xl font-black text-amber-700 dark:text-amber-300">
+                  {timedOutList.length}
+                </p>
+                <span className="text-[10px] text-amber-500/80">unanswered</span>
               </div>
               <div className="rounded-2xl border border-purple-100 bg-purple-50/50 p-3.5 shadow-xs dark:border-purple-900/30 dark:bg-purple-950/30">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">Fluency Level</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">Time Spent</p>
                 <p className="mt-1 text-lg font-black text-purple-700 dark:text-purple-300 truncate">
-                  {data.cognitiveResult?.fluencyLevel ?? 'PROFICIENT'}
+                  {Math.floor(data.totalTimeSpentSeconds / 60)}m {data.totalTimeSpentSeconds % 60}s
                 </p>
                 <span className="text-[10px] text-purple-400/80">
-                  {data.cognitiveResult?.speedSeconds ? `${data.cognitiveResult.speedSeconds.toFixed(1)}s avg` : `${data.totalTimeSpentSeconds}s total`}
+                  Total duration
                 </span>
               </div>
             </div>
@@ -3628,7 +3216,7 @@ function ExamPreviewModal({
   return (
     <Modal
       open
-      title={`Preview Exam · ${exam.title}`}
+      title={`Preview Assessment · ${exam.title}`}
       onClose={onClose}
       size="5xl"
       footer={
@@ -3640,7 +3228,7 @@ function ExamPreviewModal({
       <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
         <div className="rounded-xl border border-blue-200 bg-blue-50/80 p-4 text-xs text-blue-900">
           <div className="flex items-center gap-2 font-bold text-blue-950 text-sm">
-            <span>👁️ Teacher Exam Preview Mode</span>
+            <span>👁️ Assessment Preview Mode</span>
           </div>
           <p className="mt-1">
             This is an interactive preview of how the assessment appears to students. Strict timers, shuffling rules, and question layouts match student delivery.
@@ -3662,51 +3250,18 @@ function ExamPreviewModal({
           <div>Shuffling: <strong>{exam.shuffleQuestions ? 'Questions ' : ''}{exam.shuffleOptions ? 'Options' : ''} {!exam.shuffleQuestions && !exam.shuffleOptions ? 'Disabled' : ''}</strong></div>
         </div>
 
-        {Boolean(exam.speedBonusEnabled) ? (() => {
-          const normalizedTiers = parseSpeedBonusTiers(exam.speedBonusTiers);
-          if (normalizedTiers.length === 0) return null;
-
-          return (
-            <div className="rounded-xl border border-amber-300 bg-amber-50/60 p-3.5 space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-base">⚡</span>
-                  <span className="font-bold uppercase tracking-wider text-amber-900">
-                    Cognitive Fluency &amp; Speed Bonus Marks (TCFA Principle)
-                  </span>
-                </div>
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 border border-amber-300">
-                  Active
-                </span>
-              </div>
-              <p className="text-zinc-600">
-                Awards sequential additional marks for correct answers completed within specific time thresholds:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {normalizedTiers.map((tier, idx) => (
-                  <span
-                    key={idx}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 font-bold text-zinc-800 shadow-xs border border-amber-200"
-                  >
-                    <span className="text-zinc-500">≤ {tier.secondsThreshold}s:</span>
-                    <span className="text-emerald-600 font-black">
-                      +{tier.bonusMarks} marks
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          );
-        })() : null}
-
         <div>
           <h4 className="mb-3 text-sm font-bold text-zinc-900">Questions ({questions.length})</h4>
           {questions.length === 0 ? (
-            <EmptyState title="No questions in exam" description="Add questions in the question bank or manage questions modal first." />
+            <EmptyState title="No questions in assessment" description="Add questions in the question bank or manage questions modal first." />
           ) : (
             <div className="space-y-4">
               {questions.map((row, idx) => {
+                const qType = row.question?.questionType ?? row.questionType ?? (row.question?.optionA || row.optionA ? 'OBJECTIVE' : 'ESSAY');
+                const isEssay = qType === 'ESSAY';
                 const qText = row.question?.text ?? row.questionText ?? `Question ${idx + 1}`;
+                const expected = row.question?.expectedAnswer ?? row.expectedAnswer;
+                const markingGuidance = row.question?.markingGuidance ?? row.markingGuidance;
 
                 // Derive A/B/C/D from structured options[] (backend default) or fall back to flat fields
                 const labels = ['A', 'B', 'C', 'D'] as const;
@@ -3735,9 +3290,16 @@ function ExamPreviewModal({
                 return (
                   <div key={row.id ?? idx} className="rounded-xl border border-zinc-200 bg-white p-4 shadow-xs">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-900">
-                        Q{row.sequenceOrder ?? idx + 1}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-900">
+                          Q{row.sequenceOrder ?? idx + 1}
+                        </span>
+                        <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                          isEssay ? 'bg-purple-100 text-purple-900 border border-purple-200' : 'bg-blue-100 text-blue-900 border border-blue-200'
+                        }`}>
+                          {isEssay ? '📝 Essay / Theory' : '🔘 Objective / MCQ'}
+                        </span>
+                      </div>
                       <div className="flex items-center gap-2 text-xs">
                         <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700">
                           {marks} Mark{marks === 1 ? '' : 's'}
@@ -3750,21 +3312,43 @@ function ExamPreviewModal({
 
                     <p className="text-sm font-medium text-zinc-900 mb-3">{qText}</p>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      {labels.map((label) => (
-                        <div
-                          key={label}
-                          className={`p-2.5 rounded-lg border ${
-                            correct === label
-                              ? 'bg-emerald-50 border-emerald-300 font-semibold text-emerald-900'
-                              : 'bg-zinc-50 border-zinc-200 text-zinc-700'
-                          }`}
-                        >
-                          <strong>{label}:</strong> {optionTexts[label] ?? ''}{' '}
-                          {correct === label && '✓ (Correct)'}
+                    {isEssay ? (
+                      <div className="space-y-2">
+                        <div className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-3 text-xs text-zinc-500 italic">
+                          ✍️ Student response input field (Student will type their essay response here during the assessment)
                         </div>
-                      ))}
-                    </div>
+                        {expected && (
+                          <div className="rounded-lg border border-purple-200 bg-purple-50/60 p-3 text-xs text-purple-900">
+                            <div className="flex items-center gap-1.5 font-bold mb-1">
+                              <span>🤖</span>
+                              <span>Expected / Model Answer (Used for AI &amp; Teacher Grading):</span>
+                            </div>
+                            <p className="whitespace-pre-wrap font-medium">{expected}</p>
+                            {markingGuidance && (
+                              <div className="mt-2 pt-2 border-t border-purple-200 text-purple-800">
+                                <strong>Marking Guidance:</strong> {markingGuidance}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        {labels.map((label) => (
+                          <div
+                            key={label}
+                            className={`p-2.5 rounded-lg border ${
+                              correct === label
+                                ? 'bg-emerald-50 border-emerald-300 font-semibold text-emerald-900'
+                                : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+                            }`}
+                          >
+                            <strong>{label}:</strong> {optionTexts[label] ?? ''}{' '}
+                            {correct === label && '✓ (Correct)'}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -3779,12 +3363,15 @@ function ExamPreviewModal({
 /* ------------------------------------------------------- question manager */
 
 interface QuestionForm {
+  questionType: 'OBJECTIVE' | 'ESSAY';
   questionText: string;
   optionA: string;
   optionB: string;
   optionC: string;
   optionD: string;
   correctAnswer: AnswerKey;
+  expectedAnswer: string;
+  markingGuidance: string;
   difficultyLevel: DifficultyLevel;
   marks: string;
   timeLimitSeconds: string;
@@ -3793,12 +3380,15 @@ interface QuestionForm {
 
 function emptyQuestionForm(): QuestionForm {
   return {
+    questionType: 'OBJECTIVE',
     questionText: '',
     optionA: '',
     optionB: '',
     optionC: '',
     optionD: '',
     correctAnswer: 'A',
+    expectedAnswer: '',
+    markingGuidance: '',
     difficultyLevel: 'MEDIUM',
     marks: '1',
     timeLimitSeconds: '60',
@@ -3839,11 +3429,13 @@ function QuestionsManagerModal({
   }, [loadQuestions]);
 
   const canSubmit =
-    form.questionText.trim() &&
-    form.optionA.trim() &&
-    form.optionB.trim() &&
-    form.optionC.trim() &&
-    form.optionD.trim();
+    form.questionType === 'ESSAY'
+      ? form.questionText.trim().length > 0 && form.expectedAnswer.trim().length > 0
+      : form.questionText.trim().length > 0 &&
+        form.optionA.trim().length > 0 &&
+        form.optionB.trim().length > 0 &&
+        form.optionC.trim().length > 0 &&
+        form.optionD.trim().length > 0;
 
   function refreshExam() {
     return apiFetch<ExamDetail>(`exams/${exam.id}`);
@@ -3851,13 +3443,17 @@ function QuestionsManagerModal({
 
   function startEdit(q: ExamQuestion) {
     setEditingId(q.id);
+    const qType = q.questionType ?? (q.optionA || q.optionB ? 'OBJECTIVE' : 'ESSAY');
     setForm({
+      questionType: qType,
       questionText: q.questionText,
-      optionA: q.optionA,
-      optionB: q.optionB,
-      optionC: q.optionC,
-      optionD: q.optionD,
-      correctAnswer: q.correctAnswer,
+      optionA: q.optionA ?? '',
+      optionB: q.optionB ?? '',
+      optionC: q.optionC ?? '',
+      optionD: q.optionD ?? '',
+      correctAnswer: q.correctAnswer ?? 'A',
+      expectedAnswer: q.expectedAnswer ?? '',
+      markingGuidance: q.markingGuidance ?? '',
       difficultyLevel: q.difficultyLevel,
       marks: String(q.marks),
       timeLimitSeconds:
@@ -3873,7 +3469,22 @@ function QuestionsManagerModal({
   }
 
   function payload() {
+    if (form.questionType === 'ESSAY') {
+      return {
+        questionType: 'ESSAY',
+        questionText: form.questionText.trim(),
+        expectedAnswer: form.expectedAnswer.trim() || undefined,
+        markingGuidance: form.markingGuidance.trim() || undefined,
+        difficultyLevel: form.difficultyLevel,
+        marks: form.marks.trim() ? Number(form.marks) : undefined,
+        timeLimitSeconds: form.timeLimitSeconds.trim()
+          ? Number(form.timeLimitSeconds)
+          : undefined,
+        explanation: form.explanation.trim() || undefined,
+      };
+    }
     return {
+      questionType: 'OBJECTIVE',
       questionText: form.questionText.trim(),
       optionA: form.optionA.trim(),
       optionB: form.optionB.trim(),
@@ -3990,75 +3601,167 @@ function QuestionsManagerModal({
               </Button>
             </div>
           </div>
-          <div className="space-y-2">
+
+          <div className="mb-4">
+            <label className="mb-1.5 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              Question Type / Format
+            </label>
+            <div className="grid grid-cols-2 gap-2 max-w-md">
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, questionType: 'OBJECTIVE' })}
+                className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-semibold transition ${
+                  form.questionType === 'OBJECTIVE'
+                    ? 'border-blue-600 bg-blue-50 text-blue-800 dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-300'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400'
+                }`}
+              >
+                <span>🔘</span>
+                <span>Objective (MCQ)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm({ ...form, questionType: 'ESSAY' })}
+                className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-semibold transition ${
+                  form.questionType === 'ESSAY'
+                    ? 'border-purple-600 bg-purple-50 text-purple-800 dark:border-purple-500 dark:bg-purple-950/50 dark:text-purple-300'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400'
+                }`}
+              >
+                <span>📝</span>
+                <span>Essay / Theory (AI Graded)</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
             <Textarea
-              label="Question text"
+              label="Question Text"
+              placeholder={form.questionType === 'ESSAY' ? "State the essay question or problem clearly..." : "Enter the question text..."}
               value={form.questionText}
               onChange={(e) =>
                 setForm({ ...form, questionText: e.target.value })
               }
             />
+
+            {form.questionType === 'OBJECTIVE' ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    label="Option A"
+                    value={form.optionA}
+                    onChange={(e) => setForm({ ...form, optionA: e.target.value })}
+                  />
+                  <Input
+                    label="Option B"
+                    value={form.optionB}
+                    onChange={(e) => setForm({ ...form, optionB: e.target.value })}
+                  />
+                  <Input
+                    label="Option C"
+                    value={form.optionC}
+                    onChange={(e) => setForm({ ...form, optionC: e.target.value })}
+                  />
+                  <Input
+                    label="Option D"
+                    value={form.optionD}
+                    onChange={(e) => setForm({ ...form, optionD: e.target.value })}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <Select
+                    label="Correct Answer"
+                    value={form.correctAnswer}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        correctAnswer: e.target.value as AnswerKey,
+                      })
+                    }
+                  >
+                    <option value="A">Option A</option>
+                    <option value="B">Option B</option>
+                    <option value="C">Option C</option>
+                    <option value="D">Option D</option>
+                  </Select>
+                  <Select
+                    label="Difficulty"
+                    value={form.difficultyLevel}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        difficultyLevel: e.target.value as DifficultyLevel,
+                      })
+                    }
+                  >
+                    <option value="LOW">Low</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HIGH">High</option>
+                    <option value="EXCEPTIONAL">Exceptional</option>
+                  </Select>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-3 rounded-xl border border-purple-200 bg-purple-50/40 p-3.5 dark:border-purple-800/60 dark:bg-purple-950/20">
+                <div className="flex items-center gap-2 text-xs font-bold text-purple-900 dark:text-purple-300">
+                  <span>🤖</span>
+                  <span>AI Automated Essay Grading Specifications</span>
+                </div>
+                <Textarea
+                  label="Expected / Model Answer (Required for AI Evaluation)"
+                  placeholder="Provide the expected answer, key definitions, points, or ideal response that the AI and teachers will evaluate against..."
+                  value={form.expectedAnswer}
+                  onChange={(e) =>
+                    setForm({ ...form, expectedAnswer: e.target.value })
+                  }
+                />
+                <Textarea
+                  label="Marking Guidance / Rubric Guidelines (Optional)"
+                  placeholder="e.g., Award 2 marks for stating the law, 2 marks for formula, 1 mark for correct unit..."
+                  value={form.markingGuidance}
+                  onChange={(e) =>
+                    setForm({ ...form, markingGuidance: e.target.value })
+                  }
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <Select
+                    label="Difficulty"
+                    value={form.difficultyLevel}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        difficultyLevel: e.target.value as DifficultyLevel,
+                      })
+                    }
+                  >
+                    <option value="LOW">Low</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HIGH">High</option>
+                    <option value="EXCEPTIONAL">Exceptional</option>
+                  </Select>
+                  <Input
+                    label="Marks"
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={form.marks}
+                    onChange={(e) => setForm({ ...form, marks: e.target.value })}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
-              <Input
-                label="Option A"
-                value={form.optionA}
-                onChange={(e) => setForm({ ...form, optionA: e.target.value })}
-              />
-              <Input
-                label="Option B"
-                value={form.optionB}
-                onChange={(e) => setForm({ ...form, optionB: e.target.value })}
-              />
-              <Input
-                label="Option C"
-                value={form.optionC}
-                onChange={(e) => setForm({ ...form, optionC: e.target.value })}
-              />
-              <Input
-                label="Option D"
-                value={form.optionD}
-                onChange={(e) => setForm({ ...form, optionD: e.target.value })}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Select
-                label="Correct answer"
-                value={form.correctAnswer}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    correctAnswer: e.target.value as AnswerKey,
-                  })
-                }
-              >
-                <option value="A">A</option>
-                <option value="B">B</option>
-                <option value="C">C</option>
-                <option value="D">D</option>
-              </Select>
-              <Select
-                label="Difficulty"
-                value={form.difficultyLevel}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    difficultyLevel: e.target.value as DifficultyLevel,
-                  })
-                }
-              >
-                <option value="LOW">Low</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="HIGH">High</option>
-                <option value="EXCEPTIONAL">Exceptional</option>
-              </Select>
-              <Input
-                label="Marks"
-                type="number"
-                min={0}
-                step="0.5"
-                value={form.marks}
-                onChange={(e) => setForm({ ...form, marks: e.target.value })}
-              />
+              {form.questionType === 'OBJECTIVE' && (
+                <Input
+                  label="Marks"
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={form.marks}
+                  onChange={(e) => setForm({ ...form, marks: e.target.value })}
+                />
+              )}
               <Input
                 label="Time limit (seconds, optional)"
                 type="number"
@@ -4071,6 +3774,7 @@ function QuestionsManagerModal({
             </div>
             <Textarea
               label="Explanation (optional)"
+              placeholder="Additional explanation or commentary..."
               value={form.explanation}
               onChange={(e) =>
                 setForm({ ...form, explanation: e.target.value })
@@ -4105,6 +3809,7 @@ function QuestionsManagerModal({
           ) : (
             <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900/60">
               {questions.map((q, idx) => {
+                const isEssayQ = q.questionType === 'ESSAY' || (!q.optionA && !q.optionB && !q.optionC && !q.optionD);
                 const qDuration = exam.durationSeconds ?? exam.totalDurationSeconds ?? 1800;
                 const qCalcPerQ = questions.length > 0 ? Math.floor(qDuration / questions.length) : 0;
                 const qTimerDisplay = exam.perQuestionTimers && q.timeLimitSeconds != null && q.timeLimitSeconds > 0
@@ -4126,56 +3831,83 @@ function QuestionsManagerModal({
                         : 'hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40'
                     }`}
                   >
-                    <span className="mt-0.5 shrink-0 rounded bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700 dark:bg-zinc-800 dark:text-slate-200">
-                      Q{idx + 1}
-                    </span>
+                    <div className="mt-0.5 flex flex-col items-center gap-1 shrink-0">
+                      <span className="rounded bg-zinc-100 px-2 py-0.5 text-xs font-bold text-zinc-700 dark:bg-zinc-800 dark:text-slate-200">
+                        Q{idx + 1}
+                      </span>
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                        isEssayQ ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+                      }`}>
+                        {isEssayQ ? 'Essay' : 'MCQ'}
+                      </span>
+                    </div>
                     <div className="min-w-0 flex-1 space-y-2">
                       <p className="text-sm font-semibold text-zinc-900 dark:text-slate-100">
                         {q.questionText}
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                        <span
-                          className={`rounded px-2.5 py-1 ${
-                            q.correctAnswer === 'A'
-                              ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
-                          }`}
-                        >
-                          <strong>A:</strong> {q.optionA}
-                        </span>
-                        <span
-                          className={`rounded px-2.5 py-1 ${
-                            q.correctAnswer === 'B'
-                              ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
-                          }`}
-                        >
-                          <strong>B:</strong> {q.optionB}
-                        </span>
-                        <span
-                          className={`rounded px-2.5 py-1 ${
-                            q.correctAnswer === 'C'
-                              ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
-                          }`}
-                        >
-                          <strong>C:</strong> {q.optionC}
-                        </span>
-                        <span
-                          className={`rounded px-2.5 py-1 ${
-                            q.correctAnswer === 'D'
-                              ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
-                          }`}
-                        >
-                          <strong>D:</strong> {q.optionD}
-                        </span>
-                      </div>
+
+                      {isEssayQ ? (
+                        <div className="space-y-1.5 text-xs">
+                          {q.expectedAnswer && (
+                            <div className="rounded-lg border border-purple-200 bg-purple-50/60 p-2 text-purple-900 dark:border-purple-900/60 dark:bg-purple-950/40 dark:text-purple-200">
+                              <span className="font-bold">🤖 Expected / Model Answer: </span>
+                              <span className="font-medium">{q.expectedAnswer}</span>
+                              {q.markingGuidance && (
+                                <div className="mt-1 text-[11px] text-purple-800 dark:text-purple-300">
+                                  <strong>Guidance:</strong> {q.markingGuidance}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                          <span
+                            className={`rounded px-2.5 py-1 ${
+                              q.correctAnswer === 'A'
+                                ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
+                            }`}
+                          >
+                            <strong>A:</strong> {q.optionA}
+                          </span>
+                          <span
+                            className={`rounded px-2.5 py-1 ${
+                              q.correctAnswer === 'B'
+                                ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
+                            }`}
+                          >
+                            <strong>B:</strong> {q.optionB}
+                          </span>
+                          <span
+                            className={`rounded px-2.5 py-1 ${
+                              q.correctAnswer === 'C'
+                                ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
+                            }`}
+                          >
+                            <strong>C:</strong> {q.optionC}
+                          </span>
+                          <span
+                            className={`rounded px-2.5 py-1 ${
+                              q.correctAnswer === 'D'
+                                ? 'border border-emerald-300 bg-emerald-100 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
+                            }`}
+                          >
+                            <strong>D:</strong> {q.optionD}
+                          </span>
+                        </div>
+                      )}
+
                       <p className="mt-1 text-xs text-zinc-500 dark:text-slate-400">
                         <span className="font-semibold text-zinc-700 dark:text-slate-300">{q.difficultyLevel}</span> ·{' '}
                         <span className="font-semibold text-indigo-600 dark:text-indigo-400">{q.marks} mark{q.marks === 1 ? '' : 's'}</span> ·{' '}
-                        <span>{qTimerDisplay} timer</span> ·{' '}
-                        <span className="font-bold text-emerald-600 dark:text-emerald-400">Correct: {q.correctAnswer}</span>
+                        <span>{qTimerDisplay} timer</span>
+                        {!isEssayQ && (
+                          <> · <span className="font-bold text-emerald-600 dark:text-emerald-400">Correct: {q.correctAnswer}</span></>
+                        )}
                       </p>
                       {q.explanation && (
                         <p className="text-xs text-zinc-600 dark:text-slate-300 bg-zinc-50 dark:bg-zinc-800/60 p-2 rounded-lg border border-zinc-200/60 dark:border-zinc-700/60">

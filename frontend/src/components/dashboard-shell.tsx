@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { apiFetch } from "@/lib/api";
@@ -10,29 +10,6 @@ import { NotificationCenter } from "@/components/notification-center";
 import { RoleBadge, UserAvatar } from "@/components/ui";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { AuthUser } from "@/lib/auth-client";
-
-function subscribeSidebar(callback: () => void) {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("storage", callback);
-  window.addEventListener("spip:sidebar-change", callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener("spip:sidebar-change", callback);
-  };
-}
-
-function getSidebarSnapshot(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return localStorage.getItem("spip:sidebar-collapsed") === "1";
-  } catch {
-    return false;
-  }
-}
-
-function getSidebarServerSnapshot(): boolean {
-  return false;
-}
 
 interface NavItem {
   href: string;
@@ -176,10 +153,16 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
         roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
       },
       {
+        href: "/materials",
+        label: "Learning Materials",
+        icon: "reports",
+        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "FORM_TEACHER", "TEACHER"],
+      },
+      {
         href: "/students",
         label: "Students",
         icon: "students",
-        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
+        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "FORM_TEACHER", "TEACHER"],
       },
       {
         href: "/teachers",
@@ -190,7 +173,7 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Examination",
+    label: "Examination & Assessment",
     items: [
       {
         href: "/questions",
@@ -200,8 +183,14 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
       },
       {
         href: "/exams",
-        label: "Exams",
+        label: "Assessments & Exams",
         icon: "exams",
+        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
+      },
+      {
+        href: "/grading",
+        label: "Essay Grading & AI",
+        icon: "performance",
         roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
       },
     ],
@@ -210,16 +199,22 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
     label: "Insights & Reports",
     items: [
       {
+        href: "/academic-reports",
+        label: "Academic Report Cards",
+        icon: "reports",
+        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "FORM_TEACHER", "TEACHER"],
+      },
+      {
         href: "/analytics",
-        label: "Analytics",
+        label: "Student & Subject Analytics",
         icon: "analytics",
-        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
+        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "FORM_TEACHER", "TEACHER"],
       },
       {
         href: "/reports",
-        label: "TCFA Reports",
+        label: "Academic Broadsheets & Reports",
         icon: "reports",
-        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
+        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "FORM_TEACHER"],
       },
     ],
   },
@@ -234,7 +229,7 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
       },
       {
         href: "/users",
-        label: "Users",
+        label: "Users & Staff",
         icon: "users",
         roles: ["SUPER_ADMIN", "SCHOOL_ADMIN"],
       },
@@ -243,18 +238,6 @@ const STAFF_NAV_GROUPS: NavGroup[] = [
         label: "Audit Logs",
         icon: "audit",
         roles: ["SUPER_ADMIN", "SCHOOL_ADMIN"],
-      },
-      {
-        href: "/administration/scoring-policy",
-        label: "Scoring Strategies",
-        icon: "settings",
-        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
-      },
-      {
-        href: "/administration/scoring-configuration",
-        label: "Scoring Config",
-        icon: "settings",
-        roles: ["SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER"],
       },
     ],
   },
@@ -279,9 +262,10 @@ const STUDENT_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Examination",
+    label: "Learning & Examination",
     items: [
       { href: "/take-exams", label: "Take Exam", icon: "takeExams", roles: ["STUDENT"] },
+      { href: "/materials", label: "Learning Materials", icon: "academics", roles: ["STUDENT"] },
       { href: "/exams/upcoming", label: "Upcoming & Available", icon: "academics", roles: ["STUDENT"] },
       { href: "/exams/history", label: "Exam History", icon: "reports", roles: ["STUDENT"] },
     ],
@@ -397,17 +381,17 @@ function SidebarContent({
             </span>
           ) : (
             <div className="flex h-full w-full items-center justify-center rounded-lg bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 font-black text-white text-base">
-              T
+              S
             </div>
           )}
         </div>
         {!collapsed && (
           <div className="min-w-0">
             <p className="truncate text-sm font-black tracking-tight text-zinc-950 dark:text-white">
-              {schoolInfo?.name ?? 'TCFA'}
+              {schoolInfo?.name ?? 'SPIP LMS'}
             </p>
             <p className="truncate text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
-              {schoolInfo?.code ?? 'Timed Cognitive Fluency'}
+              {schoolInfo?.code ?? 'Smart Pupil Intelligence Platform'}
             </p>
           </div>
         )}
@@ -527,11 +511,6 @@ export function DashboardShell({
   user: AuthUser;
   children: React.ReactNode;
 }) {
-  const collapsed = useSyncExternalStore(
-    subscribeSidebar,
-    getSidebarSnapshot,
-    getSidebarServerSnapshot,
-  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [schoolInfo, setSchoolInfo] = useState<{
     id: string;
@@ -595,6 +574,8 @@ export function DashboardShell({
     };
   }, [user.schoolId, user.roleCode]);
 
+  const [isHovered, setIsHovered] = useState(false);
+
   if (pathname.startsWith("/take-exams/run/")) {
     return (
       <div className="min-h-screen w-full bg-slate-950 text-slate-100 font-sans antialiased selection:bg-indigo-500 selection:text-white">
@@ -602,16 +583,6 @@ export function DashboardShell({
       </div>
     );
   }
-
-  const toggleCollapsed = () => {
-    try {
-      const next = !getSidebarSnapshot();
-      localStorage.setItem("spip:sidebar-collapsed", next ? "1" : "0");
-      window.dispatchEvent(new Event("spip:sidebar-change"));
-    } catch {
-      /* ignore */
-    }
-  };
 
   let current: { group: string | null; label: string | null } = {
     group: null,
@@ -647,15 +618,21 @@ export function DashboardShell({
         </div>
       )}
 
-      {/* Desktop sidebar - Sticky Fixed Height Viewport */}
-      <aside
-        suppressHydrationWarning
-        className={`sticky top-0 z-30 h-screen overflow-hidden hidden shrink-0 flex-col border-r border-zinc-200/80 bg-white dark:bg-zinc-950 transition-[width] duration-200 dark:border-zinc-800 print:hidden md:flex ${
-          collapsed ? "w-16" : "w-64"
-        }`}
-      >
-        <SidebarContent user={user} schoolInfo={schoolInfo} collapsed={collapsed} />
-      </aside>
+      {/* Desktop sidebar rail with smooth hover-expand overlay */}
+      <div className="relative hidden shrink-0 print:hidden md:block w-16">
+        <aside
+          suppressHydrationWarning
+          onMouseEnter={() => setIsHovered(true)}
+          onMouseLeave={() => setIsHovered(false)}
+          className={`fixed top-0 left-0 z-40 h-screen overflow-hidden flex flex-col border-r border-zinc-200/80 bg-white dark:bg-zinc-950 transition-all duration-300 ease-in-out dark:border-zinc-800 ${
+            isHovered
+              ? "w-64 shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
+              : "w-16 shadow-none"
+          }`}
+        >
+          <SidebarContent user={user} schoolInfo={schoolInfo} collapsed={!isHovered} />
+        </aside>
+      </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-zinc-200/80 bg-white/90 px-4 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/90 print:hidden md:px-6 shadow-2xs">
@@ -666,14 +643,6 @@ export function DashboardShell({
               aria-label="Open menu"
             >
               <Icon name="overview" className="h-5 w-5" />
-            </button>
-            <button
-              onClick={toggleCollapsed}
-              className="hidden rounded-xl p-2 text-zinc-600 hover:bg-zinc-100 dark:text-slate-300 dark:hover:bg-zinc-800 md:block transition-colors"
-              aria-label="Toggle sidebar"
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              <Icon name="subjects" className="h-5 w-5" />
             </button>
 
             {/* School Brand & Logo at Top Header */}
@@ -753,7 +722,7 @@ export function DashboardShell({
                 {user.firstName} {user.lastName}
               </p>
               <p className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                {user.roleCode} · {schoolInfo?.code ?? (user.schoolId ? "TCFA" : "Platform")}
+                {user.roleCode} · {schoolInfo?.code ?? (user.schoolId ? "SPIP" : "Platform")}
               </p>
             </div>
             <ProfileMenu user={user} />

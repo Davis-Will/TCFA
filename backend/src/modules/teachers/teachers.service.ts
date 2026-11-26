@@ -39,6 +39,15 @@ export class TeachersService {
             gender: true,
             isActive: true,
             status: true,
+            role: { select: { code: true, name: true } },
+            classesAsFormTeacher: { select: { id: true, name: true } },
+            classArmsTaught: {
+              select: {
+                id: true,
+                name: true,
+                class: { select: { name: true } },
+              },
+            },
             _count: { select: { teacherAssignments: true } },
           },
         },
@@ -50,8 +59,13 @@ export class TeachersService {
   async create(dto: CreateTeacherDto, actor: AuthenticatedUser) {
     const schoolId = await resolveSchoolId(this.prisma, actor, dto.schoolId);
 
+    const targetRoleCode =
+      dto.roleCode === RoleCode.FORM_TEACHER
+        ? RoleCode.FORM_TEACHER
+        : RoleCode.TEACHER;
+
     const role = await this.prisma.role.findUnique({
-      where: { code: RoleCode.TEACHER },
+      where: { code: targetRoleCode },
       select: { id: true },
     });
     if (!role) {
@@ -125,6 +139,15 @@ export class TeachersService {
             dateOfBirth: true,
             isActive: true,
             status: true,
+            role: { select: { code: true, name: true } },
+            classesAsFormTeacher: { select: { id: true, name: true } },
+            classArmsTaught: {
+              select: {
+                id: true,
+                name: true,
+                class: { select: { name: true } },
+              },
+            },
             teacherAssignments: {
               include: {
                 class: { select: { id: true, name: true } },
@@ -155,6 +178,15 @@ export class TeachersService {
     if (dto.phone !== undefined) data.phone = dto.phone;
     if (dto.gender !== undefined) data.gender = dto.gender;
     if (dto.dateOfBirth !== undefined) data.dateOfBirth = dto.dateOfBirth;
+    if (dto.roleCode !== undefined) {
+      const role = await this.prisma.role.findUnique({
+        where: { code: dto.roleCode },
+        select: { id: true },
+      });
+      if (role) {
+        data.role = { connect: { id: role.id } };
+      }
+    }
 
     try {
       await this.prisma.user.update({

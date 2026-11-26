@@ -39,13 +39,13 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-xl font-black text-white shadow-lg shadow-indigo-600/30">
-            T
+            S
           </div>
           <h1 className="text-2xl font-black tracking-tight text-zinc-950 dark:text-white">
-            TCFA
+            SPIP
           </h1>
           <p className="mt-1 text-xs font-bold text-indigo-600 dark:text-indigo-400">
-            Timed Cognitive Fluency Assessment
+            Smart Pupil Intelligence Platform
           </p>
         </div>
 
@@ -122,7 +122,7 @@ export default function LoginPage() {
               disabled={pending}
               className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-black text-white transition-all hover:bg-indigo-700 focus:ring-2 focus:ring-indigo-500/40 disabled:cursor-not-allowed disabled:opacity-60 shadow-md shadow-indigo-600/30"
             >
-              {pending ? "Signing in..." : "Sign in to TCFA Platform"}
+              {pending ? "Signing in..." : "Sign in to SPIP Platform"}
             </button>
           </div>
         </form>

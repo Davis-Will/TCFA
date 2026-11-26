@@ -12,8 +12,10 @@ import {
 } from '../scoring/scoring.service';
 import {
   AttemptStatus,
+  EssayGradingStatus,
   ExamStatus,
   FluencyConfigStatus,
+  QuestionType,
   RoleCode,
   ScoringStrategyType,
 } from '../../generated/prisma/enums';
@@ -93,6 +95,7 @@ export class AttemptsService {
           orderBy: { createdAt: 'asc' },
           select: {
             id: true,
+            questionType: true,
             questionText: true,
             optionA: true,
             optionB: true,
@@ -152,11 +155,11 @@ export class AttemptsService {
       where: { examId_studentId: { examId, studentId: actor.id } },
     });
 
-    const multiplier = Number(exam.correctScore ?? 1);
-    const totalMarks = exam.questions.reduce(
-      (sum, q) => sum + Number(q.marks || 1) * multiplier,
-      0,
-    );
+    const totalMarks = exam.questions.reduce((sum, q) => {
+      const qMark = Number(q.marks);
+      if (qMark && qMark !== 1) return sum + qMark;
+      return sum + Number(exam.correctScore ?? qMark ?? 1);
+    }, 0);
 
     let attempt;
     if (existing) {
@@ -289,11 +292,13 @@ export class AttemptsService {
           orderBy: { createdAt: 'asc' },
           select: {
             id: true,
+            questionType: true,
             questionText: true,
             optionA: true,
             optionB: true,
             optionC: true,
             optionD: true,
+            correctAnswer: true,
             marks: true,
             timeLimitSeconds: true,
             difficultyLevel: true,
@@ -329,20 +334,32 @@ export class AttemptsService {
     for (let i = 0; i < exam.questions.length; i++) {
       const q = exam.questions[i];
       if (!answeredSet.has(q.id) && !timedOutSet.has(q.id)) {
+        const timeLimit = this.getAuthoritativePerQuestionTime(exam, q);
         const existing = await this.prisma.studentAnswer.findUnique({
           where: { attemptId_questionId: { attemptId, questionId: q.id } },
         });
 
-        const timeLimit = this.getAuthoritativePerQuestionTime(exam, q);
-
         if (!existing || !existing.questionStartedAt) {
           const now = new Date();
-          if (existing) {
-            await this.prisma.studentAnswer.update({
-              where: { id: existing.id },
-              data: { questionStartedAt: now },
-            });
-          }
+          await this.prisma.studentAnswer.upsert({
+            where: { attemptId_questionId: { attemptId, questionId: q.id } },
+            create: {
+              attemptId,
+              questionId: q.id,
+              sequenceOrder: i + 1,
+              isAnswered: false,
+              isCorrect: false,
+              timedOut: false,
+              questionStartedAt: now,
+              questionText: q.questionText,
+              optionA: q.optionA,
+              optionB: q.optionB,
+              optionC: q.optionC,
+              optionD: q.optionD,
+              correctAnswer: q.correctAnswer,
+            },
+            update: { questionStartedAt: now },
+          });
           return this.buildQuestionPayload(
             q,
             i + 1,
@@ -406,6 +423,7 @@ export class AttemptsService {
           orderBy: { createdAt: 'asc' },
           select: {
             id: true,
+            questionType: true,
             questionText: true,
             optionA: true,
             optionB: true,
@@ -479,107 +497,163 @@ export class AttemptsService {
       1,
       Math.round((Date.now() - answerRow.questionStartedAt.getTime()) / 1000),
     );
-    const timedOut =
-      dto.timedOut === true ||
-      dto.selectedAnswer == null ||
-      (timeLimit > 0 && elapsedSec > timeLimit);
 
-    if (timedOut) {
-      const timeSpent = timeLimit > 0 ? timeLimit : elapsedSec;
-      await this.prisma.studentAnswer.update({
-        where: { id: answerRow.id },
-        data: {
-          isAnswered: false,
-          isCorrect: false,
-          timedOut: true,
-          selectedAnswer: null,
-          timeTakenSeconds: timeSpent,
-          responseTimeMs: timeSpent * 1000,
-          marksAwarded: 0,
-          speedBonusAwarded: 0,
-          answeredAt: new Date(),
-        },
-      });
-    } else {
-      const isCorrect =
-        dto.selectedAnswer != null &&
-        dto.selectedAnswer.toUpperCase() ===
-          currentQuestion.correctAnswer.toUpperCase();
-      const actualTimeSpent = Math.min(elapsedSec, timeLimit);
-      const qMarks = Number(currentQuestion.marks ?? 1);
-      const wrongDeduction = Number(exam.wrongDeduction ?? 0);
-      const baseMarks = isCorrect
-        ? qMarks * Number(exam.correctScore ?? 1)
-        : wrongDeduction > 0
-          ? -(qMarks * wrongDeduction)
-          : 0;
+    if (currentQuestion.questionType === QuestionType.ESSAY) {
+      const essayText = (dto.essayText ?? '').trim();
+      const hasContent = essayText.length > 0;
+      const isTimedOut =
+        dto.timedOut === true ||
+        (timeLimit > 0 && elapsedSec > timeLimit && !hasContent);
 
-      const strategyType =
-        (exam as { scoringStrategy?: ScoringStrategyType | null })
-          .scoringStrategy ?? null;
-      const isNewStrategy =
-        strategyType === ScoringStrategyType.TCFA_STANDARD ||
-        strategyType === ScoringStrategyType.DYNAMIC_PERCENTAGE;
-
-      let speedBonusAwarded = 0;
-      let marksAwarded = baseMarks;
-
-      if (isNewStrategy) {
-        if (isCorrect) {
-          const examScoringConfig = buildExamScoringConfig(
-            {
-              scoringStrategy: strategyType,
-              scoringSnapshot:
-                (exam as { scoringSnapshot?: Record<string, unknown> | null })
-                  .scoringSnapshot ?? null,
-              totalMarks: exam.totalMarks ?? 0,
-              speedBonusEnabled: exam.speedBonusEnabled ?? false,
-              speedBonusTiers: exam.speedBonusTiers,
-            },
-            exam.questions.length,
-          );
-          const result = routeScoringStrategy(
-            strategyType,
-            {
-              isCorrect,
-              timeTakenSeconds: actualTimeSpent,
-              timeLimitSeconds: timeLimit,
-              questionMarks: qMarks,
-            },
-            examScoringConfig,
-          );
-          marksAwarded = result.marksAwarded;
-          speedBonusAwarded = Math.max(0, result.speedBonusAwarded);
-        } else {
-          marksAwarded = wrongDeduction > 0 ? -(qMarks * wrongDeduction) : 0;
-          speedBonusAwarded = 0;
-        }
+      if (isTimedOut) {
+        const timeSpent = timeLimit > 0 ? timeLimit : elapsedSec;
+        await this.prisma.studentAnswer.update({
+          where: { id: answerRow.id },
+          data: {
+            isAnswered: false,
+            isCorrect: false,
+            timedOut: true,
+            essayText: null,
+            wordCount: 0,
+            gradingStatus: EssayGradingStatus.NOT_APPLICABLE,
+            timeTakenSeconds: timeSpent,
+            responseTimeMs: timeSpent * 1000,
+            marksAwarded: 0,
+            speedBonusAwarded: 0,
+            answeredAt: new Date(),
+          },
+        });
       } else {
-        marksAwarded = baseMarks;
-        speedBonusAwarded = isCorrect
-          ? calculateQuestionSpeedBonus(
-              isCorrect,
-              actualTimeSpent,
-              exam.speedBonusEnabled ?? false,
-              exam.speedBonusTiers as unknown as SpeedBonusTier[],
-            )
+        const actualTimeSpent = Math.min(
+          elapsedSec,
+          timeLimit > 0 ? timeLimit : elapsedSec,
+        );
+        const wordCount = hasContent
+          ? essayText.split(/\s+/).filter(Boolean).length
           : 0;
+        await this.prisma.studentAnswer.update({
+          where: { id: answerRow.id },
+          data: {
+            isAnswered: hasContent,
+            isCorrect: false,
+            timedOut: false,
+            essayText: hasContent ? essayText : null,
+            wordCount,
+            gradingStatus: hasContent
+              ? EssayGradingStatus.PENDING_AI
+              : EssayGradingStatus.NOT_APPLICABLE,
+            timeTakenSeconds: actualTimeSpent,
+            responseTimeMs: actualTimeSpent * 1000,
+            marksAwarded: 0,
+            speedBonusAwarded: 0,
+            answeredAt: new Date(),
+          },
+        });
       }
+    } else {
+      const timedOut =
+        dto.timedOut === true ||
+        dto.selectedAnswer == null ||
+        (timeLimit > 0 && elapsedSec > timeLimit);
 
-      await this.prisma.studentAnswer.update({
-        where: { id: answerRow.id },
-        data: {
-          selectedAnswer: dto.selectedAnswer,
-          isAnswered: dto.selectedAnswer != null,
-          isCorrect,
-          timedOut: false,
-          timeTakenSeconds: actualTimeSpent,
-          responseTimeMs: actualTimeSpent * 1000,
-          marksAwarded,
-          speedBonusAwarded,
-          answeredAt: new Date(),
-        },
-      });
+      if (timedOut) {
+        const timeSpent = timeLimit > 0 ? timeLimit : elapsedSec;
+        await this.prisma.studentAnswer.update({
+          where: { id: answerRow.id },
+          data: {
+            isAnswered: false,
+            isCorrect: false,
+            timedOut: true,
+            selectedAnswer: null,
+            timeTakenSeconds: timeSpent,
+            responseTimeMs: timeSpent * 1000,
+            marksAwarded: 0,
+            speedBonusAwarded: 0,
+            answeredAt: new Date(),
+          },
+        });
+      } else {
+        const isCorrect =
+          dto.selectedAnswer != null &&
+          currentQuestion.correctAnswer != null &&
+          dto.selectedAnswer.toUpperCase() ===
+            currentQuestion.correctAnswer.toUpperCase();
+        const actualTimeSpent = Math.min(elapsedSec, timeLimit);
+        const qMarks = Number(currentQuestion.marks ?? 1);
+        const wrongDeduction = Number(exam.wrongDeduction ?? 0);
+        const baseMarks = isCorrect
+          ? qMarks * Number(exam.correctScore ?? 1)
+          : wrongDeduction > 0
+            ? -(qMarks * wrongDeduction)
+            : 0;
+
+        const strategyType =
+          (exam as { scoringStrategy?: ScoringStrategyType | null })
+            .scoringStrategy ?? null;
+        const isNewStrategy =
+          strategyType === ScoringStrategyType.TCFA_STANDARD ||
+          strategyType === ScoringStrategyType.DYNAMIC_PERCENTAGE;
+
+        let speedBonusAwarded = 0;
+        let marksAwarded = baseMarks;
+
+        if (isNewStrategy) {
+          if (isCorrect) {
+            const examScoringConfig = buildExamScoringConfig(
+              {
+                scoringStrategy: strategyType,
+                scoringSnapshot:
+                  (exam as { scoringSnapshot?: Record<string, unknown> | null })
+                    .scoringSnapshot ?? null,
+                totalMarks: exam.totalMarks ?? 0,
+                speedBonusEnabled: exam.speedBonusEnabled ?? false,
+                speedBonusTiers: exam.speedBonusTiers,
+              },
+              exam.questions.length,
+            );
+            const result = routeScoringStrategy(
+              strategyType,
+              {
+                isCorrect,
+                timeTakenSeconds: actualTimeSpent,
+                timeLimitSeconds: timeLimit,
+                questionMarks: qMarks,
+              },
+              examScoringConfig,
+            );
+            marksAwarded = result.marksAwarded;
+            speedBonusAwarded = Math.max(0, result.speedBonusAwarded);
+          } else {
+            marksAwarded = wrongDeduction > 0 ? -(qMarks * wrongDeduction) : 0;
+            speedBonusAwarded = 0;
+          }
+        } else {
+          marksAwarded = baseMarks;
+          speedBonusAwarded = isCorrect
+            ? calculateQuestionSpeedBonus(
+                isCorrect,
+                actualTimeSpent,
+                exam.speedBonusEnabled ?? false,
+                exam.speedBonusTiers as unknown as SpeedBonusTier[],
+              )
+            : 0;
+        }
+
+        await this.prisma.studentAnswer.update({
+          where: { id: answerRow.id },
+          data: {
+            selectedAnswer: dto.selectedAnswer,
+            isAnswered: dto.selectedAnswer != null,
+            isCorrect,
+            timedOut: false,
+            timeTakenSeconds: actualTimeSpent,
+            responseTimeMs: actualTimeSpent * 1000,
+            marksAwarded,
+            speedBonusAwarded,
+            answeredAt: new Date(),
+          },
+        });
+      }
     }
 
     const updatedAnswered = new Set([...answeredSet, currentQuestion.id]);
@@ -636,6 +710,40 @@ export class AttemptsService {
   async getResult(attemptId: string, actor: AuthenticatedUser) {
     const attempt = await this.loadAttemptScoped(attemptId, actor, {
       cognitiveResult: true,
+      answers: {
+        select: {
+          id: true,
+          questionId: true,
+          gradingStatus: true,
+          essayText: true,
+          teacherScore: true,
+          marksAwarded: true,
+          isCorrect: true,
+          isAnswered: true,
+          timedOut: true,
+          question: {
+            select: {
+              id: true,
+              questionType: true,
+              marks: true,
+            },
+          },
+        },
+      },
+      exam: {
+        select: {
+          id: true,
+          title: true,
+          assessmentType: true,
+          scoringMode: true,
+          questions: {
+            select: {
+              id: true,
+              questionType: true,
+            },
+          },
+        },
+      },
     });
     if (attempt.status !== AttemptStatus.COMPLETED) {
       throw new BadRequestException(
@@ -686,12 +794,15 @@ export class AttemptsService {
           question: {
             select: {
               id: true,
+              questionType: true,
               questionText: true,
               optionA: true,
               optionB: true,
               optionC: true,
               optionD: true,
               correctAnswer: true,
+              expectedAnswer: true,
+              rubric: true,
               marks: true,
               explanation: true,
               timeLimitSeconds: true,
@@ -706,6 +817,8 @@ export class AttemptsService {
         select: {
           id: true,
           title: true,
+          assessmentType: true,
+          scoringMode: true,
           durationSeconds: true,
           perQuestionTimeSeconds: true,
           totalMarks: true,
@@ -908,11 +1021,12 @@ export class AttemptsService {
   private buildQuestionPayload(
     question: {
       id: string;
+      questionType?: QuestionType;
       questionText: string;
-      optionA: string;
-      optionB: string;
-      optionC: string;
-      optionD: string;
+      optionA?: string | null;
+      optionB?: string | null;
+      optionC?: string | null;
+      optionD?: string | null;
       marks: number;
       timeLimitSeconds?: number | null;
       difficultyLevel: string;
@@ -946,15 +1060,18 @@ export class AttemptsService {
       );
     }
 
+    const isEssay = question.questionType === QuestionType.ESSAY;
+
     return {
       attemptId,
       question: {
         id: question.id,
+        questionType: question.questionType ?? QuestionType.OBJECTIVE,
         questionText: question.questionText,
-        optionA: question.optionA,
-        optionB: question.optionB,
-        optionC: question.optionC,
-        optionD: question.optionD,
+        optionA: isEssay ? '' : (question.optionA ?? ''),
+        optionB: isEssay ? '' : (question.optionB ?? ''),
+        optionC: isEssay ? '' : (question.optionC ?? ''),
+        optionD: isEssay ? '' : (question.optionD ?? ''),
         marks: question.marks,
         timeLimitSeconds: timeLimit,
         remainingSeconds,

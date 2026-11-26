@@ -1,4 +1,4 @@
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
@@ -6,6 +6,7 @@ import { RolesService } from './modules/roles/roles.service';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 
 async function bootstrap() {
+  const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule, { bodyParser: false });
 
   app.use(json({ limit: '50mb' }));
@@ -29,7 +30,14 @@ async function bootstrap() {
     }),
   );
 
-  await app.get(RolesService).ensureDefaultRoles();
+  try {
+    await app.get(RolesService).ensureDefaultRoles();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn(
+      `Could not sync default roles during startup (ensure PostgreSQL database is active): ${msg}`,
+    );
+  }
 
   // Swagger OpenAPI Documentation at /api/v1/docs
   const { DocumentBuilder, SwaggerModule } = await import('@nestjs/swagger');
@@ -58,29 +66,7 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 5000;
   await app.listen(port, '0.0.0.0');
-
-  const { networkInterfaces } = await import('node:os');
-  const interfaces = networkInterfaces();
-  const lanIps: string[] = [];
-  for (const name of Object.keys(interfaces)) {
-    for (const iface of interfaces[name] || []) {
-      if (
-        (iface.family === 'IPv4' || (iface.family as unknown) === 4) &&
-        !iface.internal
-      ) {
-        lanIps.push(iface.address);
-      }
-    }
-  }
-
-  const primaryLanIp = lanIps[0] ?? '127.0.0.1';
-  console.log('\n======================================================');
-  console.log('  TCFA Backend API Server Running');
-  console.log(`  - Local:   http://localhost:${port}/api/v1`);
-  lanIps.forEach((ip) => {
-    console.log(`  - Network: http://${ip}:${port}/api/v1`);
-  });
-  console.log(`  - Swagger: http://${primaryLanIp}:${port}/api/v1/docs`);
-  console.log('======================================================\n');
+  logger.log(`Application listening on port ${port} (API prefix: /api/v1)`);
 }
+
 void bootstrap();

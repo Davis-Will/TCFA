@@ -98,7 +98,11 @@ export class StudentsService {
   async list(query: QueryStudentsDto, actor: AuthenticatedUser) {
     const where: Prisma.StudentWhereInput = {};
     if (actor.roleCode === RoleCode.SUPER_ADMIN) {
-      if (query.schoolId) {
+      if (
+        query.schoolId &&
+        query.schoolId !== 'undefined' &&
+        query.schoolId !== 'null'
+      ) {
         where.schoolId = query.schoolId;
       }
     } else {
@@ -108,39 +112,66 @@ export class StudentsService {
       }
     }
 
+    const classId =
+      query.classId && query.classId !== 'undefined' && query.classId !== 'null'
+        ? query.classId
+        : undefined;
+    const armId =
+      query.armId && query.armId !== 'undefined' && query.armId !== 'null'
+        ? query.armId
+        : undefined;
+
     if (actor.roleCode === RoleCode.TEACHER) {
       const scope = await resolveTeacherScope(this.prisma, actor);
       const classIds = scope?.classIds ?? [];
       const armIds = scope?.classArmIds ?? [];
-      if (query.classId && !classIds.includes(query.classId)) {
+      if (classId && !classIds.includes(classId)) {
         throw new NotFoundException('Students not found');
       }
-      if (query.armId && !armIds.includes(query.armId)) {
+      if (armId && !armIds.includes(armId)) {
         throw new NotFoundException('Students not found');
       }
       where.classId = { in: classIds };
     }
 
-    if (query.classId) {
-      where.classId = query.classId;
+    if (classId) {
+      where.classId = classId;
     }
-    if (query.armId) {
-      where.armId = query.armId;
+    if (armId) {
+      where.armId = armId;
     }
-    if (query.search) {
+    if (
+      query.search &&
+      query.search.trim().length > 0 &&
+      query.search !== 'undefined' &&
+      query.search !== 'null'
+    ) {
       where.user = {
         OR: [
-          { firstName: { contains: query.search, mode: 'insensitive' } },
-          { lastName: { contains: query.search, mode: 'insensitive' } },
-          { admissionNumber: { contains: query.search, mode: 'insensitive' } },
+          { firstName: { contains: query.search.trim(), mode: 'insensitive' } },
+          { lastName: { contains: query.search.trim(), mode: 'insensitive' } },
+          {
+            admissionNumber: {
+              contains: query.search.trim(),
+              mode: 'insensitive',
+            },
+          },
         ],
       };
     }
+
+    const limit = query.limit
+      ? Math.min(1000, Math.max(1, Number(query.limit)))
+      : undefined;
+    const page = query.page ? Math.max(1, Number(query.page)) : undefined;
+    const skip = page && limit ? (page - 1) * limit : undefined;
 
     return this.prisma.student.findMany({
       where,
       include: this.studentInclude(),
       orderBy: { user: { lastName: 'asc' } },
+      ...(limit ? { take: limit } : {}),
+      ...(skip !== undefined ? { skip } : {}),
     });
   }
 

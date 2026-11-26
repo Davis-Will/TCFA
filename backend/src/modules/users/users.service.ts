@@ -75,7 +75,8 @@ export class UsersService {
     const passwordHash = await bcrypt.hash(dto.password, 12);
 
     const isStudent = role.code === RoleCode.STUDENT;
-    const isTeacher = role.code === RoleCode.TEACHER;
+    const isTeacher =
+      role.code === RoleCode.TEACHER || role.code === RoleCode.FORM_TEACHER;
 
     const created = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -223,6 +224,13 @@ export class UsersService {
         where.teacherAssignments = {
           some: { classId: query.classId, isActive: true },
         };
+      } else if (query.roleCode === RoleCode.FORM_TEACHER) {
+        andClauses.push({
+          OR: [
+            { classesAsFormTeacher: { some: { id: query.classId } } },
+            { classArmsTaught: { some: { classId: query.classId } } },
+          ],
+        });
       } else if (query.roleCode === RoleCode.STUDENT) {
         where.student = { classId: query.classId };
       } else {
@@ -234,6 +242,8 @@ export class UsersService {
                 some: { classId: query.classId, isActive: true },
               },
             },
+            { classesAsFormTeacher: { some: { id: query.classId } } },
+            { classArmsTaught: { some: { classId: query.classId } } },
           ],
         });
       }

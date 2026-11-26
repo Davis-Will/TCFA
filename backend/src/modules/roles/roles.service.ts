@@ -27,6 +27,17 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
     'student:manage',
     'exam:manage',
   ],
+  [RoleCode.FORM_TEACHER]: [
+    'attendance:manage',
+    'ratings:manage',
+    'remarks:manage',
+    'report:generate',
+    'student:read',
+    'analytics:read',
+    'broadsheet:read',
+    'class:read',
+    'result:read',
+  ],
   [RoleCode.TEACHER]: [
     'exam:manage',
     'question:manage',
@@ -106,6 +117,8 @@ export class RolesService {
         return 'Super Administrator';
       case RoleCode.SCHOOL_ADMIN:
         return 'School Administrator';
+      case RoleCode.FORM_TEACHER:
+        return 'Form Teacher';
       case RoleCode.TEACHER:
         return 'Teacher';
       case RoleCode.STUDENT:

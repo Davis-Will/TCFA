@@ -3,6 +3,7 @@ import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   FluencyLevel,
+  QuestionType,
   ScoringStrategyType,
 } from '../../generated/prisma/enums';
 import {
@@ -380,6 +381,8 @@ interface ScoredAttempt {
   answers: {
     id: string;
     questionId: string;
+    questionType?: QuestionType;
+    teacherScore?: number | null;
     isAnswered: boolean;
     isCorrect: boolean;
     timedOut: boolean;
@@ -526,8 +529,13 @@ export class ScoringService {
             timeTakenSeconds: true,
             marksAwarded: true,
             speedBonusAwarded: true,
+            teacherScore: true,
             question: {
-              select: { marks: true, timeLimitSeconds: true },
+              select: {
+                marks: true,
+                timeLimitSeconds: true,
+                questionType: true,
+              },
             },
           },
         },
@@ -542,6 +550,8 @@ export class ScoringService {
       answers: attempt.answers.map((a) => ({
         id: a.id,
         questionId: a.questionId,
+        questionType: a.question?.questionType ?? QuestionType.OBJECTIVE,
+        teacherScore: a.teacherScore,
         isAnswered: a.isAnswered,
         isCorrect: a.isCorrect,
         timedOut: a.timedOut,
@@ -615,8 +625,17 @@ export class ScoringService {
         timeUtilizations.push(calculateTimeUtilization(qTimeUsed, qTimeLimit));
       }
 
-      if (isNewStrategy && examScoringConfig) {
-        // ── New strategy engine ──────────────────────────────────────────────
+      if (a.questionType === QuestionType.ESSAY) {
+        // Essay question: if graded by teacher, use teacher score; else 0 pending review
+        const essayMarks =
+          typeof a.teacherScore === 'number'
+            ? a.teacherScore
+            : (a.marksAwarded ?? 0);
+        a.marksAwarded = essayMarks;
+        baseMarksAwarded += essayMarks;
+        a.speedBonusAwarded = 0;
+      } else if (isNewStrategy && examScoringConfig) {
+        // ── New strategy engine for objective questions ──────────────────────
         if (a.isCorrect) {
           const result = routeScoringStrategy(
             strategyType,

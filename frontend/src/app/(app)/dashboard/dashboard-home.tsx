@@ -197,7 +197,7 @@ interface StudentScore {
 }
 
 const STAFF_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN"];
-const TEACHER_ROLES = ["TEACHER"];
+const TEACHER_ROLES = ["TEACHER", "FORM_TEACHER"];
 
 interface SchoolOption {
   id: string;
@@ -472,7 +472,7 @@ export function DashboardHome({ user }: { user: AuthUser }) {
               <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-indigo-200 backdrop-blur-md border border-white/15">
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  TCFA ASSESSMENT PLATFORM DASHBOARD
+                  SPIP ACADEMIC PLATFORM DASHBOARD
                 </div>
                 {activeSession && (
                   <div className="inline-flex items-center gap-2 rounded-full bg-indigo-500/20 px-3 py-1 text-xs font-extrabold text-indigo-100 backdrop-blur-md border border-indigo-400/30">
@@ -812,7 +812,7 @@ export function DashboardHome({ user }: { user: AuthUser }) {
           <div className="grid gap-6 lg:grid-cols-2">
             <Card
               title="Platform management"
-              description="Everything TCFA-wide lives here"
+              description="Everything institution-wide lives here"
             >
               <ul className="space-y-2">
                 {[

@@ -16,6 +16,12 @@ import {
   useToast,
 } from '@/components/ui';
 
+interface RoleInfo {
+  id: string;
+  code: string;
+  name: string;
+}
+
 interface TeacherItem {
   id: string;
   firstName: string;
@@ -26,6 +32,9 @@ interface TeacherItem {
   isActive: boolean;
   status: string;
   gender: string | null;
+  role?: RoleInfo | null;
+  classesAsFormTeacher?: Array<{ id: string; name: string }>;
+  classArmsTaught?: Array<{ id: string; name: string; class?: { name: string } }>;
   school: { id: string; name: string } | null;
   createdAt: string;
 }
@@ -48,7 +57,13 @@ interface Assignment {
 interface ClassOption {
   id: string;
   name: string;
-  arms: Array<{ id: string; name: string }>;
+  levelOrder?: number;
+  formTeacher?: { id: string; firstName: string; lastName: string; email: string } | null;
+  arms: Array<{
+    id: string;
+    name: string;
+    classTeacher?: { id: string; firstName: string; lastName: string; email: string } | null;
+  }>;
 }
 
 interface SubjectOption {
@@ -73,94 +88,108 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [schoolId, setSchoolId] = useState('');
   const [classId, setClassId] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'FORM_TEACHER' | 'TEACHER'>('ALL');
   const [loading, setLoading] = useState(false);
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [error, setError] = useState('');
   const [teacherModal, setTeacherModal] = useState(false);
   const [editTeacher, setEditTeacher] = useState<TeacherItem | null>(null);
   const [assignmentModal, setAssignmentModal] = useState(false);
+  const [formTeacherModalClass, setFormTeacherModalClass] = useState<ClassOption | null>(null);
 
-  const loadClasses = useCallback((scopedSchoolId: string) => {
-    const qs = scopedSchoolId ? `?schoolId=${scopedSchoolId}` : '';
-    apiFetch<ClassOption[]>(`classes${qs}`)
-      .then((data) => setClasses(data))
-      .catch(() => setClasses([]));
+  const [reloadTrigger, setReloadTrigger] = useState(0);
+
+  const reload = useCallback(() => {
+    setReloadTrigger((p) => p + 1);
   }, []);
 
-  const loadTeachers = useCallback(() => {
-    if ((isSuper && !schoolId) || !classId) {
-      return;
+  // 1. Load schools for Super Admin
+  useEffect(() => {
+    if (isSuper) {
+      apiFetch<SchoolOption[] | { items: SchoolOption[] }>('schools?limit=100')
+        .then((data) => setSchools(Array.isArray(data) ? data : data?.items ?? []))
+        .catch(() => setSchools([]));
     }
-    const params = new URLSearchParams({ roleCode: 'TEACHER', limit: '100' });
-    if (schoolId) params.set('schoolId', schoolId);
-    params.set('classId', classId);
-    apiFetch<TeachersResponse>(`users?${params.toString()}`)
-      .then((data) => setTeachers(data.items))
-      .catch((e) => {
-        setError(e instanceof ApiError ? e.message : 'Failed to load teachers');
-      })
-      .finally(() => setLoading(false));
-  }, [schoolId, classId, isSuper]);
+  }, [isSuper]);
 
-  const loadAssignments = useCallback(() => {
-    if ((isSuper && !schoolId) || !classId) {
-      return;
-    }
-    apiFetch<Assignment[]>('teacher-assignments')
-      .then((data) => {
-        const filtered = data.filter((a) => {
+  // 2. Load classes, teachers, and assignments in parallel
+  useEffect(() => {
+    async function loadData() {
+      if (isSuper && !schoolId) {
+        setClasses([]);
+        setTeachers([]);
+        setAssignments([]);
+        return;
+      }
+      setLoading(true);
+      setAssignmentsLoading(true);
+      setError('');
+      try {
+        const qs = schoolId ? `?schoolId=${schoolId}` : '';
+        const classPromise = apiFetch<ClassOption[]>(`classes${qs}`).catch(() => []);
+
+        const params = new URLSearchParams({ limit: '100' });
+        if (schoolId) params.set('schoolId', schoolId);
+        if (classId) params.set('classId', classId);
+        if (roleFilter !== 'ALL') {
+          params.set('roleCode', roleFilter);
+        }
+        const teachersPromise = apiFetch<TeachersResponse>(`users?${params.toString()}`).catch(() => ({ items: [], pagination: { page: 1, limit: 100, total: 0, totalPages: 0 } }));
+        const assignmentsPromise = apiFetch<Assignment[]>('teacher-assignments').catch(() => []);
+
+        const [clsData, teachersData, assignmentsData] = await Promise.all([
+          classPromise,
+          teachersPromise,
+          assignmentsPromise,
+        ]);
+
+        setClasses(clsData);
+
+        const staffList = (teachersData.items || []).filter(
+          (u) => u.role?.code === 'TEACHER' || u.role?.code === 'FORM_TEACHER'
+        );
+        setTeachers(staffList);
+
+        const filteredAssignments = assignmentsData.filter((a) => {
           if (classId && (a.class as { id?: string })?.id !== classId) return false;
           return true;
         });
-        setAssignments(filtered);
-      })
-      .catch((e) => {
-        setError(
-          e instanceof ApiError
-            ? e.message
-            : 'Failed to load teacher assignments',
-        );
-      })
-      .finally(() => setAssignmentsLoading(false));
-  }, [classId, schoolId, isSuper]);
-
-  useEffect(() => {
-    loadClasses(schoolId);
-    void loadTeachers();
-    void loadAssignments();
-    if (isSuper) {
-      apiFetch<{ items: SchoolOption[] }>('schools?limit=100')
-        .then((data) => setSchools(data.items))
-        .catch(() => setSchools([]));
+        setAssignments(filteredAssignments);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Failed to load teachers data');
+      } finally {
+        setLoading(false);
+        setAssignmentsLoading(false);
+      }
     }
-  }, [isSuper, schoolId, loadClasses, loadTeachers, loadAssignments]);
+
+    void loadData();
+  }, [isSuper, schoolId, classId, roleFilter, reloadTrigger]);
 
   function changeSchool(val: string) {
     setSchoolId(val);
     setClassId('');
   }
 
-  function reload() {
-    if ((isSuper && !schoolId) || !classId) {
-      setTeachers([]);
-      setAssignments([]);
-      return;
-    }
-    setLoading(true);
-    setAssignmentsLoading(true);
-    setError('');
-    void loadTeachers();
-    void loadAssignments();
-  }
+  const displayedClasses = classId
+    ? classes.filter((c) => c.id === classId)
+    : classes;
+
+  const formTeachersCount = teachers.filter((t) => t.role?.code === 'FORM_TEACHER').length;
+  const subjectTeachersCount = teachers.filter((t) => t.role?.code === 'TEACHER').length;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
-        title="Teachers"
-        description="Teacher accounts and their class-subject assignments."
+        title="Teachers & Form Teachers"
+        description="Manage Form Teachers (Class Coordinators), Subject Teachers, Class Assignments, and Attendance responsibilities."
         actions={
           canManage ? (
-            <Button onClick={() => setTeacherModal(true)}>New teacher</Button>
+            <div className="flex items-center gap-2">
+              <Button onClick={() => setTeacherModal(true)}>
+                ➕ New Staff / Teacher
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -171,10 +200,174 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
         </div>
       )}
 
-      {/* Glassmorphic Filter Card */}
+      {/* Overview Stats Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-zinc-200/80 bg-gradient-to-br from-indigo-50/50 to-white p-5 shadow-xs dark:border-zinc-800 dark:from-zinc-900/60 dark:to-zinc-950">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400">
+              Form Teachers
+            </span>
+            <span className="rounded-lg bg-indigo-100 p-2 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+              👨‍🏫
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-black text-zinc-900 dark:text-white">
+            {formTeachersCount}
+          </p>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Attendance, Behavior Ratings, Overall Remarks &amp; Broadsheets
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-zinc-200/80 bg-gradient-to-br from-blue-50/50 to-white p-5 shadow-xs dark:border-zinc-800 dark:from-zinc-900/60 dark:to-zinc-950">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+              Subject Teachers
+            </span>
+            <span className="rounded-lg bg-blue-100 p-2 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+              📚
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-black text-zinc-900 dark:text-white">
+            {subjectTeachersCount}
+          </p>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Curriculum, Assessments, Examinations &amp; Subject Scores
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-zinc-200/80 bg-gradient-to-br from-purple-50/50 to-white p-5 shadow-xs dark:border-zinc-800 dark:from-zinc-900/60 dark:to-zinc-950">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-purple-700 dark:text-purple-400">
+              Classes &amp; Arms
+            </span>
+            <span className="rounded-lg bg-purple-100 p-2 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+              🏫
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-black text-zinc-900 dark:text-white">
+            {classes.length}
+          </p>
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Total active classes configured in the school structure
+          </p>
+        </div>
+      </div>
+
+      {/* Class Form Teacher Allocations */}
       <Card
-        title="Teacher Directory &amp; Class Scope"
-        description="Filter teachers and assignments by school and class."
+        title="Class Form Teacher Allocations"
+        description="Assigned Form Teachers appear directly on student report cards and coordinate class attendance, behavioral character ratings, and overall term remarks."
+      >
+        {isSuper && !schoolId ? (
+          <EmptyState
+            title="School Selection Required"
+            description="Please select a School from the filter below to manage class form teachers."
+          />
+        ) : classes.length === 0 ? (
+          <EmptyState
+            title="No classes found"
+            description="Create classes in Academic Structure (/academics) first."
+          />
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-zinc-200/70 dark:border-zinc-800">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-zinc-200 bg-zinc-50/80 text-xs font-bold uppercase tracking-wider text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
+                <tr>
+                  <th className="px-4 py-3">Class Name</th>
+                  <th className="px-4 py-3">Class Form Teacher</th>
+                  <th className="px-4 py-3">Arms &amp; Arm Coordinators</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
+                {displayedClasses.map((cls) => (
+                  <tr
+                    key={cls.id}
+                    className="transition hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30"
+                  >
+                    <td className="px-4 py-3.5 font-bold text-zinc-900 dark:text-white">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 font-black text-indigo-700 text-xs dark:bg-indigo-950/60 dark:text-indigo-300">
+                          {cls.name.substring(0, 3)}
+                        </span>
+                        {cls.name}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {cls.formTeacher ? (
+                        <div>
+                          <div className="flex items-center gap-1.5 font-bold text-zinc-900 dark:text-white">
+                            <span className="h-2 w-2 rounded-full bg-green-500" />
+                            {cls.formTeacher.firstName} {cls.formTeacher.lastName}
+                          </div>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                            {cls.formTeacher.email}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-md">
+                          ⚠️ Not Assigned
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {cls.arms && cls.arms.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {cls.arms.map((arm) => (
+                            <span
+                              key={arm.id}
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                            >
+                              Arm {arm.name}:{' '}
+                              <strong className="text-zinc-900 dark:text-white">
+                                {arm.classTeacher
+                                  ? `${arm.classTeacher.firstName} ${arm.classTeacher.lastName}`
+                                  : 'General'}
+                              </strong>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-zinc-400">
+                          Single class / Whole arm
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      {canManage && (
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setFormTeacherModalClass(cls)}
+                          >
+                            {cls.formTeacher ? '✏️ Reassign' : '➕ Assign Form Teacher'}
+                          </Button>
+                          {cls.formTeacher && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void removeClassFormTeacher(cls.id, notify, reload)}
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {/* Filter and Teacher Directory */}
+      <Card
+        title="Teacher &amp; Staff Directory"
+        description="Filter and search teachers and class assignments by school, class, and role."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {isSuper && (
@@ -198,7 +391,7 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
               onChange={(e) => setClassId(e.target.value)}
               className="w-48"
             >
-              <option value="">-- Select Class --</option>
+              <option value="">-- All Classes --</option>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -208,69 +401,126 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
           </div>
         }
       >
+        {/* Role Tabs */}
+        <div className="mb-4 flex flex-wrap gap-2 border-b border-zinc-100 pb-3 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setRoleFilter('ALL')}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+              roleFilter === 'ALL'
+                ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
+                : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+            }`}
+          >
+            All Teachers ({teachers.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setRoleFilter('FORM_TEACHER')}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+              roleFilter === 'FORM_TEACHER'
+                ? 'bg-indigo-600 text-white dark:bg-indigo-500 dark:text-white'
+                : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-900/60'
+            }`}
+          >
+            👨‍🏫 Form Teachers Only ({formTeachersCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setRoleFilter('TEACHER')}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+              roleFilter === 'TEACHER'
+                ? 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white'
+                : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/60'
+            }`}
+          >
+            📚 Subject Teachers Only ({subjectTeachersCount})
+          </button>
+        </div>
+
         {isSuper && !schoolId ? (
           <EmptyState
             title="School Selection Required"
-            description="Please select a School and Class from the dropdowns above to view teacher records."
-          />
-        ) : !classId ? (
-          <EmptyState
-            title="Class Selection Required"
-            description="Please select a Class from the filter above to view teachers assigned to that class."
+            description="Please select a School from the dropdown above to view teacher records."
           />
         ) : loading ? (
-          <LoadingRow label="Loading teachers for selected class…" />
+          <LoadingRow label="Loading teachers…" />
         ) : teachers.length === 0 ? (
           <EmptyState
-            title="No teachers found in this class"
-            description="Create teacher accounts or assign teachers to this class."
+            title="No teachers found"
+            description="Create teacher accounts or select another role filter."
           />
         ) : (
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {teachers.map((teacher) => (
-              <li key={teacher.id} className="flex items-center justify-between gap-3 py-3.5 hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40 px-2 rounded-xl transition">
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-zinc-900 dark:text-white">
-                    {teacher.firstName} {teacher.lastName}
-                  </p>
-                  <p className="truncate text-xs font-medium text-zinc-600 dark:text-zinc-300">
-                    {teacher.email}
-                    {teacher.phone ? ` · ${teacher.phone}` : ''}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Badge color={teacher.isActive ? 'green' : 'gray'}>
-                    {teacher.status}
-                  </Badge>
-                  {canManage && (
-                    <>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setEditTeacher(teacher)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant={teacher.isActive ? 'danger' : 'secondary'}
-                        size="sm"
-                        onClick={() => void toggleTeacherActive(teacher, notify, reload)}
-                      >
-                        {teacher.isActive ? 'Deactivate' : 'Activate'}
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </li>
-            ))}
+            {teachers.map((teacher) => {
+              const isFormTeacher = teacher.role?.code === 'FORM_TEACHER';
+              const assignedClasses = teacher.classesAsFormTeacher || [];
+
+              return (
+                <li
+                  key={teacher.id}
+                  className="flex items-center justify-between gap-3 py-3.5 px-2 rounded-xl transition hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-bold text-zinc-900 dark:text-white">
+                        {teacher.firstName} {teacher.lastName}
+                      </p>
+                      {isFormTeacher ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-black text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300">
+                          👨‍🏫 Form Teacher
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                          📚 Subject Teacher
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                      {teacher.email}
+                      {teacher.phone ? ` · 📞 ${teacher.phone}` : ''}
+                      {assignedClasses.length > 0 && (
+                        <span className="ml-2 font-bold text-indigo-600 dark:text-indigo-400">
+                          · Form Teacher for: {assignedClasses.map((c) => c.name).join(', ')}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge color={teacher.isActive ? 'green' : 'gray'}>
+                      {teacher.status}
+                    </Badge>
+                    {canManage && (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setEditTeacher(teacher)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant={teacher.isActive ? 'danger' : 'secondary'}
+                          size="sm"
+                          onClick={() => void toggleTeacherActive(teacher, notify, reload)}
+                        >
+                          {teacher.isActive ? 'Deactivate' : 'Activate'}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Card>
 
+      {/* Subject Teacher Class Assignments */}
       <div className="mt-4">
         <Card
-          title="Class assignments"
-          description="Teachers assigned to teach a subject in the selected class."
+          title="Subject Teacher Allocations"
+          description="Teachers assigned to teach and grade specific subjects in classes/arms."
           actions={
             canManage ? (
               <Button
@@ -278,27 +528,22 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
                 size="sm"
                 onClick={() => setAssignmentModal(true)}
               >
-                Assign teacher
+                ➕ Assign Subject Teacher
               </Button>
             ) : undefined
           }
         >
           {isSuper && !schoolId ? (
             <EmptyState
-              title="Select School and Class"
-              description="Choose a school and class above to view teacher assignments."
-            />
-          ) : !classId ? (
-            <EmptyState
-              title="Select Class"
-              description="Choose a class above to view teacher subject allocations."
+              title="Select School"
+              description="Choose a school above to view teacher assignments."
             />
           ) : assignmentsLoading ? (
-            <LoadingRow label="Loading class assignments…" />
+            <LoadingRow label="Loading subject allocations…" />
           ) : assignments.length === 0 ? (
             <EmptyState
-              title="No assignments in this class yet"
-              description="Assign teachers to subjects in this class using the Assign teacher button."
+              title="No subject allocations in this scope"
+              description="Assign teachers to subjects using the Assign Subject Teacher button."
             />
           ) : (
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -317,10 +562,10 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
                       {assignment.class.name}
                       {assignment.arm
                         ? ` · Arm ${assignment.arm.name}`
-                        : ''}
+                        : ' · Whole Class'}
                       {assignment.session
                         ? ` · ${assignment.session.name}`
-                        : ' · Current session'}
+                        : ' · Active session'}
                     </p>
                   </div>
                   {canManage && (
@@ -341,17 +586,21 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
         </Card>
       </div>
 
+      {/* Modal: Create Teacher */}
       {teacherModal && (
         <CreateTeacherModal
           schoolId={schoolId}
+          classes={classes}
           onClose={() => setTeacherModal(false)}
           onCreated={() => {
             setTeacherModal(false);
             reload();
-            notify('Teacher created');
+            notify('Teacher created successfully!', 'success');
           }}
         />
       )}
+
+      {/* Modal: Edit Teacher */}
       {editTeacher && (
         <EditTeacherModal
           teacher={editTeacher}
@@ -360,10 +609,12 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
           onSaved={() => {
             setEditTeacher(null);
             reload();
-            notify('Teacher updated');
+            notify('Teacher updated successfully!', 'success');
           }}
         />
       )}
+
+      {/* Modal: Assign Subject Teacher */}
       {assignmentModal && (
         <CreateAssignmentModal
           teachers={teachers}
@@ -372,12 +623,43 @@ export function TeachersClient({ roleCode }: { roleCode: string }) {
           onCreated={() => {
             setAssignmentModal(false);
             reload();
-            notify('Teacher assigned');
+            notify('Teacher assigned to subject successfully!', 'success');
+          }}
+        />
+      )}
+
+      {/* Modal: Assign Form Teacher to Class */}
+      {formTeacherModalClass && (
+        <AssignFormTeacherModal
+          cls={formTeacherModalClass}
+          teachers={teachers}
+          onClose={() => setFormTeacherModalClass(null)}
+          onSaved={() => {
+            setFormTeacherModalClass(null);
+            reload();
+            notify('Class Form Teacher assigned successfully!', 'success');
           }}
         />
       )}
     </div>
   );
+}
+
+async function removeClassFormTeacher(
+  classId: string,
+  notify: (message: string, kind?: 'success' | 'error' | 'info' | 'warning') => void,
+  reload: () => void,
+) {
+  try {
+    await apiFetch(`classes/${classId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ formTeacherId: null }),
+    });
+    notify('Form teacher removed from class', 'success');
+  } catch (e) {
+    notify(e instanceof ApiError ? e.message : 'Failed to remove form teacher', 'error');
+  }
+  reload();
 }
 
 async function deactivateAssignment(
@@ -390,7 +672,7 @@ async function deactivateAssignment(
       method: 'PATCH',
       body: JSON.stringify({ isActive: false }),
     });
-    notify('Assignment removed');
+    notify('Assignment removed', 'success');
   } catch (e) {
     notify(
       e instanceof ApiError ? e.message : 'Failed to remove assignment',
@@ -410,7 +692,7 @@ async function toggleTeacherActive(
       method: 'PATCH',
       body: JSON.stringify({ isActive: !teacher.isActive }),
     });
-    notify(teacher.isActive ? 'Teacher deactivated' : 'Teacher activated');
+    notify(teacher.isActive ? 'Teacher deactivated' : 'Teacher activated', 'success');
   } catch (e) {
     notify(
       e instanceof ApiError ? e.message : 'Failed to update teacher',
@@ -420,14 +702,88 @@ async function toggleTeacherActive(
   reload();
 }
 
+/* ---------------------------------------------------------- modal: assign form teacher to class */
+
+function AssignFormTeacherModal({
+  cls,
+  teachers,
+  onClose,
+  onSaved,
+}: {
+  cls: ClassOption;
+  teachers: TeacherItem[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [selectedTeacherId, setSelectedTeacherId] = useState(cls.formTeacher?.id || '');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit() {
+    setSubmitting(true);
+    setError('');
+    try {
+      await apiFetch(`classes/${cls.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ formTeacherId: selectedTeacherId || null }),
+      });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Failed to assign form teacher');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      title={`Assign Form Teacher for ${cls.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={() => void submit()} loading={submitting}>
+            Save Form Teacher
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error && <ErrorBanner message={error} />}
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">
+          The selected teacher will coordinate <strong>{cls.name}</strong>, take daily class attendance, rate student character traits, write form teacher remarks, and have their name printed on student report cards.
+        </p>
+
+        <Select
+          label="Select Form Teacher"
+          value={selectedTeacherId}
+          onChange={(e) => setSelectedTeacherId(e.target.value)}
+        >
+          <option value="">-- No Form Teacher (Unassigned) --</option>
+          {teachers.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.firstName} {t.lastName} ({t.role?.name || (t.role?.code === 'FORM_TEACHER' ? 'Form Teacher' : 'Teacher')})
+            </option>
+          ))}
+        </Select>
+      </div>
+    </Modal>
+  );
+}
+
 /* ---------------------------------------------------------- create teacher */
 
 function CreateTeacherModal({
   schoolId = '',
+  classes = [],
   onClose,
   onCreated,
 }: {
   schoolId?: string;
+  classes?: ClassOption[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -438,6 +794,8 @@ function CreateTeacherModal({
     username: '',
     phone: '',
     gender: '',
+    roleCode: 'FORM_TEACHER',
+    assignedClassId: '',
     password: 'Teacher@2026',
   });
   const [submitting, setSubmitting] = useState(false);
@@ -457,7 +815,7 @@ function CreateTeacherModal({
     setSubmitting(true);
     setError('');
     try {
-      await apiFetch('users', {
+      const createdUser = await apiFetch<{ id: string }>('users', {
         method: 'POST',
         body: JSON.stringify({
           firstName: form.firstName.trim(),
@@ -467,10 +825,19 @@ function CreateTeacherModal({
           phone: form.phone.trim() || undefined,
           gender: form.gender || undefined,
           password: form.password,
-          roleCode: 'TEACHER',
+          roleCode: form.roleCode,
           schoolId: schoolId || undefined,
         }),
       });
+
+      // If Form Teacher was assigned to a class immediately
+      if (form.roleCode === 'FORM_TEACHER' && form.assignedClassId && createdUser?.id) {
+        await apiFetch(`classes/${form.assignedClassId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ formTeacherId: createdUser.id }),
+        }).catch(() => null);
+      }
+
       onCreated();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Failed to create teacher');
@@ -482,7 +849,7 @@ function CreateTeacherModal({
   return (
     <Modal
       open
-      title="New teacher"
+      title="Create New Teacher / Form Teacher"
       onClose={onClose}
       footer={
         <>
@@ -494,13 +861,43 @@ function CreateTeacherModal({
             disabled={!canSubmit}
             loading={submitting}
           >
-            Create teacher
+            Create Staff Account
           </Button>
         </>
       }
     >
       <div className="space-y-3">
         {error && <ErrorBanner message={error} />}
+
+        {/* Role Designation */}
+        <Select
+          label="Staff Role Designation"
+          value={form.roleCode}
+          onChange={(e) => setForm({ ...form, roleCode: e.target.value })}
+        >
+          <option value="FORM_TEACHER">
+            👨‍🏫 Form Teacher (Class Coordinator: Attendance, Behavior Ratings, Remarks)
+          </option>
+          <option value="TEACHER">
+            📚 Subject Teacher (Curriculum, Assessments, Exams &amp; Grading)
+          </option>
+        </Select>
+
+        {form.roleCode === 'FORM_TEACHER' && (
+          <Select
+            label="Assign as Form Teacher for Class (Optional)"
+            value={form.assignedClassId}
+            onChange={(e) => setForm({ ...form, assignedClassId: e.target.value })}
+          >
+            <option value="">-- Assign Later --</option>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} {c.formTeacher ? `(Currently: ${c.formTeacher.firstName} ${c.formTeacher.lastName})` : '(Unassigned)'}
+              </option>
+            ))}
+          </Select>
+        )}
+
         <div className="grid grid-cols-2 gap-3">
           <Input
             label="First name"
@@ -557,12 +954,6 @@ function CreateTeacherModal({
 
 /* ------------------------------------------------------------ edit teacher */
 
-interface SchoolOption {
-  id: string;
-  name: string;
-  code: string;
-}
-
 function EditTeacherModal({
   teacher,
   roleCode,
@@ -580,6 +971,7 @@ function EditTeacherModal({
     lastName: teacher.lastName,
     phone: teacher.phone ?? '',
     gender: teacher.gender ?? '',
+    roleCode: teacher.role?.code || 'TEACHER',
     schoolId: teacher.school?.id ?? '',
   });
   const [schools, setSchools] = useState<SchoolOption[]>([]);
@@ -607,6 +999,7 @@ function EditTeacherModal({
         lastName: form.lastName.trim(),
         phone: form.phone.trim() || undefined,
         gender: form.gender || undefined,
+        roleCode: form.roleCode,
       };
       if (isSuper) body.schoolId = form.schoolId || undefined;
       await apiFetch(`users/${teacher.id}`, {
@@ -643,6 +1036,20 @@ function EditTeacherModal({
     >
       <div className="space-y-3">
         {error && <ErrorBanner message={error} />}
+
+        <Select
+          label="Staff Role"
+          value={form.roleCode}
+          onChange={(e) => setForm({ ...form, roleCode: e.target.value })}
+        >
+          <option value="FORM_TEACHER">
+            👨‍🏫 Form Teacher (Class Coordinator: Attendance, Behavior Ratings, Remarks)
+          </option>
+          <option value="TEACHER">
+            📚 Subject Teacher (Assessments, Exams, Grading)
+          </option>
+        </Select>
+
         <div className="grid grid-cols-2 gap-3">
           <Input
             label="First name"
@@ -686,9 +1093,6 @@ function EditTeacherModal({
             ))}
           </Select>
         )}
-        <p className="text-xs text-zinc-500">
-          Subject and class assignments are managed in the assignment section.
-        </p>
       </div>
     </Modal>
   );
@@ -800,7 +1204,7 @@ function CreateAssignmentModal({
   return (
     <Modal
       open
-      title="Assign teacher"
+      title="Assign Subject Teacher"
       onClose={onClose}
       footer={
         <>
@@ -841,7 +1245,7 @@ function CreateAssignmentModal({
           <option value="">Select teacher</option>
           {scopedTeachers.map((t) => (
             <option key={t.id} value={t.id}>
-              {t.firstName} {t.lastName}
+              {t.firstName} {t.lastName} ({t.role?.name || (t.role?.code === 'FORM_TEACHER' ? 'Form Teacher' : 'Teacher')})
             </option>
           ))}
         </Select>

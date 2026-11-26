@@ -11,7 +11,12 @@ export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get('class-performance')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.FORM_TEACHER,
+    RoleCode.TEACHER,
+  )
   getClassPerformanceReport(
     @Query() query: ClassPerformanceReportQueryDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -20,7 +25,12 @@ export class ReportsController {
   }
 
   @Post('class-performance')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.FORM_TEACHER,
+    RoleCode.TEACHER,
+  )
   postClassPerformanceReport(
     @Body() body: ClassPerformanceReportQueryDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -29,7 +39,12 @@ export class ReportsController {
   }
 
   @Post('generate')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.FORM_TEACHER,
+    RoleCode.TEACHER,
+  )
   generate(
     @Body() body: { type: ReportType; filters: Record<string, unknown> },
     @CurrentUser() actor: AuthenticatedUser,
@@ -41,6 +56,7 @@ export class ReportsController {
   @Roles(
     RoleCode.SUPER_ADMIN,
     RoleCode.SCHOOL_ADMIN,
+    RoleCode.FORM_TEACHER,
     RoleCode.TEACHER,
     RoleCode.STUDENT,
   )
@@ -52,6 +68,7 @@ export class ReportsController {
   @Roles(
     RoleCode.SUPER_ADMIN,
     RoleCode.SCHOOL_ADMIN,
+    RoleCode.FORM_TEACHER,
     RoleCode.TEACHER,
     RoleCode.STUDENT,
   )

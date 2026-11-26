@@ -29,6 +29,7 @@ datasource db {
 enum RoleCode {
   SUPER_ADMIN
   SCHOOL_ADMIN
+  FORM_TEACHER
   TEACHER
   STUDENT
 }
@@ -69,6 +70,38 @@ enum ExamStatus {
   LIVE
   COMPLETED
   CANCELLED
+}
+
+enum AssessmentType {
+  EXAMINATION
+  TEST
+  CONTINUOUS_ASSESSMENT
+  ASSIGNMENT
+  QUIZ
+  ESSAY
+  PRACTICAL
+  OTHER
+}
+
+enum QuestionType {
+  OBJECTIVE
+  ESSAY
+}
+
+enum AssessmentScoringMode {
+  TCFA_COGNITIVE
+  CONVENTIONAL_ACADEMIC
+}
+
+enum EssayGradingStatus {
+  NOT_APPLICABLE
+  PENDING_AI
+  AI_SUGGESTED
+  PENDING_TEACHER_REVIEW
+  GRADED_BY_TEACHER
+  OVERRIDDEN_BY_TEACHER
+  MANUALLY_GRADED
+  FINALIZED
 }
 
 enum AttemptStatus {
@@ -148,6 +181,26 @@ enum GlobalPolicyMode {
   ENFORCE_ONE_STRATEGY
 }
 
+enum MaterialType {
+  DOCUMENT
+  SPREADSHEET
+  PRESENTATION
+  VIDEO
+  IMAGE
+  OTHER
+}
+
+enum ReportIntelligenceMode {
+  STANDARD
+  TCFA_ENHANCED
+}
+
+enum TcfaDetailLevel {
+  NONE
+  SUMMARY
+  DETAILED
+}
+
 // =============================================================================
 // SYSTEM & IDENTITY
 // =============================================================================
@@ -191,6 +244,9 @@ model School {
   scoringPolicies      ScoringPolicy[]
   apiKeys              ApiKey[]
   webhookEndpoints     WebhookEndpoint[]
+  learningMaterials    LearningMaterial[]
+  academicGradingPolicy AcademicGradingPolicy?
+  reportConfiguration  ReportConfiguration?
 
   @@index([code])
   @@index([isActive])
@@ -262,9 +318,17 @@ model User {
   insights              AiInsight[]
   schoolsCreated        School[]          @relation("SchoolCreator")
   classArmsTaught       ClassArm[]        @relation("ArmClassTeacher")
+  classesAsFormTeacher  Class[]           @relation("ClassFormTeacher")
   fluencyConfigsCreated CognitiveFluencyConfiguration[] @relation("FluencyConfigCreator")
   scoringPoliciesUpdated ScoringPolicy[] @relation("ScoringPolicyUpdater")
   apiKeys               ApiKey[]        @relation("UserApiKeys")
+  answersGraded         StudentAnswer[] @relation("Grader")
+  learningMaterialsCreated LearningMaterial[] @relation("MaterialCreator")
+  learningMaterialVersionsUploaded LearningMaterialVersion[] @relation("MaterialVersionUploader")
+  learningMaterialAccesses LearningMaterialAccess[]
+  essayEvaluations      EssayEvaluation[] @relation("StudentEssayEvaluations")
+  academicPoliciesUpdated AcademicGradingPolicy[] @relation("AcademicPolicyUpdater")
+  reportConfigsUpdated  ReportConfiguration[] @relation("ReportConfigUpdater")
 
   @@unique([schoolId, email])
   @@index([roleId])
@@ -339,6 +403,7 @@ model AcademicSession {
   progressHistories      StudentProgressHistory[]
   studentTimeline        StudentTimeline[]
   fluencyConfigs         CognitiveFluencyConfiguration[]
+  learningMaterials      LearningMaterial[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -365,6 +430,7 @@ model Term {
   termSummaries      StudentTermSummary[]
   studentTimeline    StudentTimeline[]
   fluencyConfigs     CognitiveFluencyConfiguration[]
+  learningMaterials  LearningMaterial[]
 
   @@unique([sessionId, name])
   @@index([schoolId, isCurrent])
@@ -372,16 +438,18 @@ model Term {
 }
 
 model Class {
-  id          String   @id @default(cuid())
-  schoolId    String
-  name        String // e.g. "JSS1"
-  levelOrder  Int
-  description String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(cuid())
+  schoolId      String
+  name          String // e.g. "JSS1"
+  levelOrder    Int
+  description   String?
+  formTeacherId String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  school School @relation(fields: [schoolId], references: [id])
+  school      School @relation(fields: [schoolId], references: [id])
+  formTeacher User?  @relation("ClassFormTeacher", fields: [formTeacherId], references: [id])
 
   arms                 ClassArm[]
   subjects             Subject[]
@@ -391,9 +459,11 @@ model Class {
   studentClassHistories StudentClassHistory[]
   progressHistories    StudentProgressHistory[]
   insights             AiInsight[]
+  learningMaterials    LearningMaterial[]
 
   @@unique([schoolId, name])
   @@index([schoolId, levelOrder])
+  @@index([formTeacherId])
 }
 
 model ClassArm {
@@ -414,6 +484,7 @@ model ClassArm {
   exams                 Exam[]
   teacherAssignments    TeacherAssignment[]
   studentClassHistories StudentClassHistory[]
+  learningMaterials     LearningMaterial[]
 
   @@unique([classId, name])
   @@index([classId])
@@ -436,6 +507,7 @@ model Subject {
   teacherAssignments  TeacherAssignment[]
   progressHistories   StudentProgressHistory[]
   studentTimeline     StudentTimeline[]
+  learningMaterials   LearningMaterial[]
 
   @@unique([classId, name])
   @@index([schoolId])
@@ -511,7 +583,7 @@ model TeacherAssignment {
 // =============================================================================
 
 model Exam {
-  id                      String     @id @default(cuid())
+  id                      String                @id @default(cuid())
   schoolId                String
   subjectId               String
   classId                 String
@@ -521,30 +593,36 @@ model Exam {
   termId                  String
   title                   String
   description             String?
-  status                  ExamStatus @default(DRAFT)
+  instructions            String?
+  assessmentType          AssessmentType        @default(EXAMINATION)
+  scoringMode             AssessmentScoringMode @default(TCFA_COGNITIVE)
+  assessmentWeight        Float?                // percentage contribution to subject term result (e.g. 10%, 30%, 70%)
+  allowLateSubmission     Boolean               @default(false)
+  isLocked                Boolean               @default(false)
+  status                  ExamStatus            @default(DRAFT)
   examDate                DateTime?
-  durationSeconds         Int        @default(1800)
+  durationSeconds         Int                   @default(1800)
   perQuestionTimeSeconds  Int? // strict per-question timer when set
-  shuffleQuestions        Boolean    @default(false)
-  shuffleOptions          Boolean    @default(false)
+  shuffleQuestions        Boolean               @default(false)
+  shuffleOptions          Boolean               @default(false)
   accessPassword          String? // optional exam password for student entry
-  speedBonusEnabled       Boolean    @default(false)
+  speedBonusEnabled       Boolean               @default(false)
   speedBonusTiers         Json? // [{ secondsThreshold: number, bonusMarks: number }]
   passMark                Float? // percentage required to pass
   correctScore            Float? // marks per correct answer (default = question marks)
   wrongDeduction          Float? // deduction per wrong answer (default 0)
   timeoutScore            Float? // marks per timeout (default 0)
-  totalMarks              Float      @default(0)
+  totalMarks              Float                 @default(0)
   scoringStrategy         ScoringStrategyType? // null = MANUAL_LEGACY (backward compat)
   scoringSnapshot         Json?                // immutable snapshot at publish time
-  showResultImmediately   Boolean    @default(true)
+  showResultImmediately   Boolean               @default(true)
   startTime               DateTime?
   endTime                 DateTime?
   createdById             String
   approvedById            String?
   approvedAt              DateTime?
-  createdAt               DateTime   @default(now())
-  updatedAt               DateTime   @updatedAt
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
 
   school    School     @relation(fields: [schoolId], references: [id])
   subject   Subject    @relation(fields: [subjectId], references: [id])
@@ -567,6 +645,7 @@ model Exam {
   @@index([classId, termId])
   @@index([subjectId])
   @@index([sessionId, termId])
+  @@index([assessmentType])
 }
 
 // =============================================================================
@@ -576,12 +655,16 @@ model Exam {
 model Question {
   id               String          @id @default(cuid())
   examId           String
+  questionType     QuestionType    @default(OBJECTIVE)
   questionText     String
-  optionA          String
-  optionB          String
-  optionC          String
-  optionD          String
-  correctAnswer    AnswerKey
+  optionA          String?
+  optionB          String?
+  optionC          String?
+  optionD          String?
+  correctAnswer    AnswerKey?
+  expectedAnswer   String?
+  rubric           Json?
+  markingGuidance  String?
   difficultyLevel  DifficultyLevel @default(MEDIUM)
   marks            Float           @default(1)
   timeLimitSeconds Int?
@@ -599,9 +682,11 @@ model Question {
   copies Question[] @relation("QuestionCopy")
 
   answers StudentAnswer[]
+  essayEvaluations EssayEvaluation[]
 
   @@index([examId])
   @@index([createdById])
+  @@index([questionType])
 }
 
 // =============================================================================
@@ -645,17 +730,26 @@ model ExamAttempt {
 }
 
 model StudentAnswer {
-  id                String    @id @default(cuid())
+  id                String             @id @default(cuid())
   attemptId         String
   questionId        String
   selectedAnswer    AnswerKey?
-  isAnswered        Boolean   @default(false)
-  isCorrect         Boolean   @default(false)
-  timedOut          Boolean   @default(false)
+  essayText         String?
+  wordCount         Int?
+  gradingStatus     EssayGradingStatus @default(NOT_APPLICABLE)
+  teacherScore      Float?
+  teacherFeedback   String?
+  teacherOverride   Boolean            @default(false)
+  overrideReason    String?
+  gradedById        String?
+  gradedAt          DateTime?
+  isAnswered        Boolean            @default(false)
+  isCorrect         Boolean            @default(false)
+  timedOut          Boolean            @default(false)
   timeTakenSeconds  Int? // null when timed out
   responseTimeMs    Int? // precise server-derived elapsed ms
-  marksAwarded      Float     @default(0)
-  speedBonusAwarded Float     @default(0)
+  marksAwarded      Float              @default(0)
+  speedBonusAwarded Float              @default(0)
   sequenceOrder     Int
   questionStartedAt DateTime?
   answeredAt        DateTime?
@@ -665,14 +759,17 @@ model StudentAnswer {
   optionC           String?
   optionD           String?
   correctAnswer     AnswerKey?
-  createdAt         DateTime  @default(now())
+  createdAt         DateTime           @default(now())
 
   attempt  ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   question Question    @relation(fields: [questionId], references: [id])
+  gradedBy User?       @relation("Grader", fields: [gradedById], references: [id])
+  essayEvaluation EssayEvaluation?
 
   @@unique([attemptId, questionId])
   @@index([attemptId])
   @@index([questionId])
+  @@index([gradingStatus])
 }
 
 // =============================================================================
@@ -1057,6 +1154,153 @@ model WebhookEndpoint {
   school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
   @@index([schoolId, isActive])
+}
+
+// =============================================================================
+// LEARNING MATERIALS MODULE
+// =============================================================================
+
+model LearningMaterial {
+  id             String       @id @default(cuid())
+  schoolId       String
+  sessionId      String
+  termId         String
+  classId        String
+  armId          String?
+  subjectId      String
+  folder         String?      @default("General")
+  title          String
+  description    String?
+  content        String?
+  materialType   MaterialType
+  currentVersion Int          @default(1)
+  isPublished    Boolean      @default(true)
+  createdById    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  school      School          @relation(fields: [schoolId], references: [id])
+  session     AcademicSession @relation(fields: [sessionId], references: [id])
+  term        Term            @relation(fields: [termId], references: [id])
+  class       Class           @relation(fields: [classId], references: [id])
+  arm         ClassArm?       @relation(fields: [armId], references: [id])
+  subject     Subject         @relation(fields: [subjectId], references: [id])
+  createdBy   User            @relation("MaterialCreator", fields: [createdById], references: [id])
+
+  versions    LearningMaterialVersion[]
+  accessLogs  LearningMaterialAccess[]
+
+  @@index([schoolId, classId, subjectId])
+  @@index([sessionId, termId])
+}
+
+model LearningMaterialVersion {
+  id            String   @id @default(cuid())
+  materialId    String
+  versionNumber Int
+  fileName      String
+  originalName  String
+  mimeType      String
+  fileSize      Int
+  storagePath   String
+  previewPath   String?
+  content       String?
+  changeSummary String?
+  uploadedById  String
+  createdAt     DateTime @default(now())
+
+  material    LearningMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  uploadedBy  User             @relation("MaterialVersionUploader", fields: [uploadedById], references: [id])
+
+  @@unique([materialId, versionNumber])
+  @@index([materialId])
+}
+
+model LearningMaterialAccess {
+  id         String   @id @default(cuid())
+  materialId String
+  userId     String
+  action     String   // "PREVIEW" | "DOWNLOAD"
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  material   LearningMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([materialId, userId])
+  @@index([createdAt])
+}
+
+// =============================================================================
+// AI ESSAY EVALUATION AUDIT & SNAPSHOTS
+// =============================================================================
+
+model EssayEvaluation {
+  id                     String   @id @default(cuid())
+  studentAnswerId        String   @unique
+  questionId             String
+  studentId              String
+  suggestedScore         Float
+  maxScore               Float
+  explanation            String
+  strengths              Json     // string[]
+  weaknesses             Json     // string[]
+  missingConcepts        Json     // string[]
+  rubricBreakdown        Json?    // criteria-level scores and feedback
+  aiProvider             String   // e.g. "gemini", "openai", "internal"
+  aiModel                String   // e.g. "gemini-1.5-pro"
+  promptVersion          String   // e.g. "v1.0"
+  questionSnapshot       String
+  expectedAnswerSnapshot String?
+  rubricSnapshot         Json?
+  studentAnswerSnapshot  String
+  evaluatedAt            DateTime @default(now())
+
+  studentAnswer   StudentAnswer @relation(fields: [studentAnswerId], references: [id], onDelete: Cascade)
+  question        Question      @relation(fields: [questionId], references: [id])
+  student         User          @relation("StudentEssayEvaluations", fields: [studentId], references: [id])
+
+  @@index([questionId])
+  @@index([studentId])
+}
+
+// =============================================================================
+// CONVENTIONAL ACADEMIC RESULT & REPORT CONFIGURATION
+// =============================================================================
+
+model AcademicGradingPolicy {
+  id                String   @id @default(cuid())
+  schoolId          String   @unique
+  caWeight          Float    @default(30) // e.g. 30%
+  examWeight        Float    @default(70) // e.g. 70%
+  gradeBands        Json     // [{ from: 80, to: 100, grade: "A", remark: "Excellent" }, ...]
+  assessmentColumns Json?    // [{ key: "ASGN1", name: "ASGN1", weight: 5, assessmentType: "ASSIGNMENT" }, ...]
+  passMark          Float    @default(50)
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  updatedBy User?  @relation("AcademicPolicyUpdater", fields: [updatedById], references: [id])
+}
+
+model ReportConfiguration {
+  id                  String                 @id @default(cuid())
+  schoolId            String                 @unique
+  intelligenceMode    ReportIntelligenceMode @default(STANDARD)
+  tcfaDetailLevel     TcfaDetailLevel        @default(NONE)
+  showClassPosition   Boolean                @default(true)
+  showSubjectPosition Boolean                @default(true)
+  showPassportPhoto   Boolean                @default(true)
+  autoComments        Json                   @default("[]") // [{ averageFrom: 80, averageTo: 100, comment: "..." }]
+  behavioralTraits    Json?                  // ["Quality of Hand writing", "Artistic and Musical Skills", ...]
+  ratingScale         Json?                  // [{ value: 1, label: "Excellent" }, { value: 2, label: "Fair" }, { value: 3, label: "Poor" }]
+  updatedById         String?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  updatedBy User?  @relation("ReportConfigUpdater", fields: [updatedById], references: [id])
 }
 
 

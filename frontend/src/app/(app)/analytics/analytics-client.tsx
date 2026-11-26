@@ -277,10 +277,10 @@ export function AnalyticsClient({ roleCode }: { roleCode: string }) {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-black text-zinc-900">
-              TCFA Analytics Report
+              SPIP Analytics Report
             </h1>
             <p className="text-xs text-zinc-600 mt-1 font-semibold">
-              Timed Cognitive Fluency Assessment · Official Intelligence Report
+              Smart Pupil Intelligence Platform · Official Intelligence Report
             </p>
             <p className="text-xs text-zinc-500 mt-0.5">
               Scope: {activeScopeLabel}
@@ -288,7 +288,7 @@ export function AnalyticsClient({ roleCode }: { roleCode: string }) {
           </div>
           <div className="text-right">
             <p className="text-xs font-black uppercase tracking-widest text-indigo-700">
-              TCFA INTELLIGENCE ENGINE
+              SPIP INTELLIGENCE ENGINE
             </p>
             <p className="text-[10px] text-zinc-500">
               Generated: {new Date().toLocaleString()}
@@ -305,7 +305,7 @@ export function AnalyticsClient({ roleCode }: { roleCode: string }) {
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-indigo-200 backdrop-blur-md border border-white/15">
               <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              TCFA | Timed Cognitive Fluency Assessment
+              SPIP | Smart Pupil Intelligence Platform
             </div>
             <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
               Educational Analytics &amp; Intelligence

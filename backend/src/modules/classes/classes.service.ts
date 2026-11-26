@@ -10,6 +10,7 @@ import { AuthenticatedUser } from '../../common/types/authenticated-user.interfa
 import {
   assertSameSchool,
   requireSchoolScope,
+  resolveFormTeacherScope,
   resolveTeacherScope,
 } from '../../common/helpers/access';
 import {
@@ -34,6 +35,9 @@ export class ClassesService {
     if (actor.roleCode === RoleCode.TEACHER) {
       const scope = await resolveTeacherScope(this.prisma, actor);
       idFilter = { in: scope?.classIds ?? [] };
+    } else if (actor.roleCode === RoleCode.FORM_TEACHER) {
+      const scope = await resolveFormTeacherScope(this.prisma, actor);
+      idFilter = { in: scope?.classIds ?? [] };
     } else if (actor.roleCode === RoleCode.STUDENT) {
       const student = await this.prisma.student.findUnique({
         where: { userId: actor.id },
@@ -48,8 +52,25 @@ export class ClassesService {
         ...(idFilter ? { id: idFilter } : {}),
       },
       include: {
+        formTeacher: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
         arms: {
-          select: { id: true, name: true, isActive: true },
+          include: {
+            classTeacher: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+              },
+            },
+            _count: { select: { students: true } },
+          },
+          orderBy: { name: 'asc' },
+        },
+        subjects: {
+          select: { id: true, name: true, description: true },
           orderBy: { name: 'asc' },
         },
         _count: {
@@ -62,6 +83,13 @@ export class ClassesService {
 
   async create(dto: CreateClassDto, actor: AuthenticatedUser) {
     const schoolId = await this.resolveSchoolId(actor, dto.schoolId);
+    let formTeacherId: string | undefined;
+    if (dto.formTeacherId) {
+      formTeacherId = await this.resolveClassTeacher(
+        dto.formTeacherId,
+        schoolId,
+      );
+    }
     try {
       return await this.prisma.class.create({
         data: {
@@ -69,6 +97,7 @@ export class ClassesService {
           name: dto.name,
           levelOrder: dto.levelOrder,
           description: dto.description ?? null,
+          formTeacherId: formTeacherId ?? null,
         },
       });
     } catch (error) {
@@ -84,8 +113,19 @@ export class ClassesService {
     const cls = await this.prisma.class.findUnique({
       where: { id },
       include: {
+        formTeacher: {
+          select: { id: true, firstName: true, lastName: true, email: true },
+        },
         arms: {
           include: {
+            classTeacher: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+              },
+            },
             _count: { select: { students: true } },
           },
           orderBy: { name: 'asc' },
@@ -115,6 +155,11 @@ export class ClassesService {
       if (!scope || !scope.classIds.includes(cls.id)) {
         throw new NotFoundException('Class not found');
       }
+    } else if (actor.roleCode === RoleCode.FORM_TEACHER) {
+      const scope = await resolveFormTeacherScope(this.prisma, actor);
+      if (!scope || !scope.classIds.includes(cls.id)) {
+        throw new NotFoundException('Class not found');
+      }
     }
 
     return cls;
@@ -134,6 +179,17 @@ export class ClassesService {
     }
     if (dto.isActive !== undefined) {
       data.isActive = dto.isActive;
+    }
+    if (dto.formTeacherId !== undefined) {
+      if (dto.formTeacherId) {
+        const formTeacherId = await this.resolveClassTeacher(
+          dto.formTeacherId,
+          cls.schoolId,
+        );
+        data.formTeacher = { connect: { id: formTeacherId } };
+      } else {
+        data.formTeacher = { disconnect: true };
+      }
     }
     try {
       return await this.prisma.class.update({
@@ -294,13 +350,13 @@ export class ClassesService {
         id: teacherId,
         schoolId,
         isActive: true,
-        role: { code: RoleCode.TEACHER },
+        role: { code: { in: [RoleCode.FORM_TEACHER, RoleCode.TEACHER] } },
       },
       select: { id: true },
     });
     if (!teacher) {
       throw new BadRequestException(
-        'Class teacher must be an active teacher in this school',
+        'Class teacher must be an active teacher or form teacher in this school',
       );
     }
     return teacher.id;

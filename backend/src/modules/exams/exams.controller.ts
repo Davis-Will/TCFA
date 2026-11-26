@@ -22,13 +22,23 @@ export class ExamsController {
 
   @Post()
   @Audit('EXAM_CREATE', 'Exam')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   create(@Body() dto: CreateExamDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.examsService.create(dto, actor);
   }
 
   @Get()
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   findAll(
     @Query() query: QueryExamsDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -53,6 +63,7 @@ export class ExamsController {
     RoleCode.SUPER_ADMIN,
     RoleCode.SCHOOL_ADMIN,
     RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
     RoleCode.STUDENT,
   )
   findOne(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
@@ -64,6 +75,7 @@ export class ExamsController {
     RoleCode.SUPER_ADMIN,
     RoleCode.SCHOOL_ADMIN,
     RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
     RoleCode.STUDENT,
   )
   attempts(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
@@ -75,6 +87,7 @@ export class ExamsController {
     RoleCode.SUPER_ADMIN,
     RoleCode.SCHOOL_ADMIN,
     RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
     RoleCode.STUDENT,
   )
   attempt(
@@ -87,7 +100,12 @@ export class ExamsController {
 
   @Patch(':id')
   @Audit('EXAM_UPDATE', 'Exam', 'id')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   update(
     @Param('id') id: string,
     @Body() dto: UpdateExamDto,
@@ -98,28 +116,48 @@ export class ExamsController {
 
   @Delete(':id')
   @Audit('EXAM_DELETE', 'Exam', 'id')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   remove(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
     return this.examsService.remove(id, actor);
   }
 
   @Post(':id/publish')
   @Audit('EXAM_PUBLISH', 'Exam', 'id')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   publish(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
     return this.examsService.publish(id, actor);
   }
 
   @Post(':id/start')
   @Audit('EXAM_START', 'Exam', 'id')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   start(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
     return this.examsService.start(id, actor);
   }
 
   @Post(':id/complete')
   @Audit('EXAM_COMPLETE', 'Exam', 'id')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   complete(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
     return this.examsService.complete(id, actor);
   }
@@ -141,14 +179,24 @@ export class ExamsController {
 
   @Post(':id/cancel')
   @Audit('EXAM_CANCEL', 'Exam', 'id')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   cancel(@Param('id') id: string, @CurrentUser() actor: AuthenticatedUser) {
     return this.examsService.cancel(id, actor);
   }
 
   @Post(':id/copy')
   @Audit('EXAM_COPY', 'Exam', 'id')
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.TEACHER,
+    RoleCode.FORM_TEACHER,
+  )
   copy(
     @Param('id') id: string,
     @Body()

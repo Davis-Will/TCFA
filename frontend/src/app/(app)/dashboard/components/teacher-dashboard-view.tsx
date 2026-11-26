@@ -442,7 +442,7 @@ export function TeacherDashboardView({
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-indigo-200 backdrop-blur-md border border-white/15">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                TCFA Teacher Pedagogical Intelligence Center
+                SPIP Teacher Pedagogical Intelligence Center
               </div>
               {activeSession && (
                 <div className="inline-flex items-center gap-2 rounded-full bg-indigo-500/20 px-3 py-1 text-xs font-extrabold text-indigo-100 backdrop-blur-md border border-indigo-400/30">
@@ -471,24 +471,61 @@ export function TeacherDashboardView({
             </div>
 
             <div className="pt-2 flex flex-wrap items-center gap-3">
-              <Link
-                href="/exams"
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-pink-600 hover:from-indigo-600 hover:to-pink-700 px-4 py-2 text-xs font-black shadow-lg shadow-indigo-500/30 transition-all hover:scale-[1.02]"
-              >
-                📝 Manage Assessments ({exams?.pagination.total ?? examItems.length})
-              </Link>
-              <Link
-                href="/analytics"
-                className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
-              >
-                📊 Advanced Analytics Suite
-              </Link>
-              <Link
-                href="/questions"
-                className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
-              >
-                ❓ Question Bank
-              </Link>
+              {user.roleCode === 'FORM_TEACHER' ? (
+                <>
+                  <Link
+                    href="/academic-reports"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 via-indigo-600 to-purple-600 hover:from-teal-600 hover:to-purple-700 px-4 py-2 text-xs font-black shadow-lg shadow-teal-500/30 transition-all hover:scale-[1.02]"
+                  >
+                    ✍️ Form Teacher Portal &amp; Report Cards
+                  </Link>
+                  <Link
+                    href="/exams"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
+                  >
+                    📝 Manage Assessments
+                  </Link>
+                  <Link
+                    href="/grading"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
+                  >
+                    ✍️ Grade Essays
+                  </Link>
+                  <Link
+                    href="/reports"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
+                  >
+                    📊 Class Broad Sheet
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/exams"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-600 to-pink-600 hover:from-indigo-600 hover:to-pink-700 px-4 py-2 text-xs font-black shadow-lg shadow-indigo-500/30 transition-all hover:scale-[1.02]"
+                  >
+                    📝 Manage Assessments ({exams?.pagination.total ?? examItems.length})
+                  </Link>
+                  <Link
+                    href="/grading"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
+                  >
+                    ✍️ Grade Essays
+                  </Link>
+                  <Link
+                    href="/analytics"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
+                  >
+                    📊 Advanced Analytics Suite
+                  </Link>
+                  <Link
+                    href="/questions"
+                    className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-xs font-extrabold transition-all"
+                  >
+                    ❓ Question Bank
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 
@@ -597,7 +634,7 @@ export function TeacherDashboardView({
               Cognitive Fluency Index
             </span>
             <span className="rounded-lg bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-700 dark:bg-teal-950 dark:text-teal-300">
-              TCFA Metric
+              SPIP Metric
             </span>
           </div>
           <p className="mt-2 text-3xl font-black tracking-tight text-teal-600 dark:text-teal-400">

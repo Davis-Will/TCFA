@@ -367,7 +367,7 @@ export default function StudentProfileClient({ studentId }: { studentId: string 
     return (
       <div className="flex h-64 flex-col items-center justify-center gap-3">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
-        <span className="text-sm font-medium text-slate-500">Loading TCFA 360° Intelligence Profile...</span>
+        <span className="text-sm font-medium text-slate-500">Loading 360° Student Intelligence Profile...</span>
       </div>
     );
   }

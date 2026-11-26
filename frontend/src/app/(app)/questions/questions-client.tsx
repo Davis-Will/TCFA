@@ -59,14 +59,20 @@ interface ExamsResponse {
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }
 
+export type QuestionTypeValue = 'OBJECTIVE' | 'ESSAY';
+
 interface ExamQuestion {
   id: string;
+  questionType?: QuestionTypeValue;
   questionText: string;
   optionA: string;
   optionB: string;
   optionC: string;
   optionD: string;
   correctAnswer: AnswerKey;
+  expectedAnswer?: string | null;
+  rubric?: unknown;
+  markingGuidance?: string | null;
   difficultyLevel: DifficultyLevel;
   marks: number;
   timeLimitSeconds: number | null;
@@ -94,12 +100,16 @@ interface ExamQuestionsResponse {
 }
 
 interface QuestionPayload {
+  questionType?: QuestionTypeValue;
   questionText: string;
-  optionA: string;
-  optionB: string;
-  optionC: string;
-  optionD: string;
-  correctAnswer: AnswerKey;
+  optionA?: string;
+  optionB?: string;
+  optionC?: string;
+  optionD?: string;
+  correctAnswer?: AnswerKey;
+  expectedAnswer?: string;
+  markingGuidance?: string;
+  rubric?: unknown;
   difficultyLevel: DifficultyLevel;
   marks: number;
   timeLimitSeconds?: number;
@@ -107,12 +117,15 @@ interface QuestionPayload {
 }
 
 interface QuestionFormState {
+  questionType: QuestionTypeValue;
   questionText: string;
   optionA: string;
   optionB: string;
   optionC: string;
   optionD: string;
   correctAnswer: AnswerKey;
+  expectedAnswer: string;
+  markingGuidance: string;
   difficultyLevel: DifficultyLevel;
   marks: string;
   timeLimitSeconds: string;
@@ -151,12 +164,15 @@ const DIFFICULTY_COLORS: Record<DifficultyLevel, string> = {
 
 function emptyForm(): QuestionFormState {
   return {
+    questionType: 'OBJECTIVE',
     questionText: '',
     optionA: '',
     optionB: '',
     optionC: '',
     optionD: '',
     correctAnswer: 'A',
+    expectedAnswer: '',
+    markingGuidance: '',
     difficultyLevel: 'MEDIUM',
     marks: '1',
     timeLimitSeconds: '',
@@ -166,12 +182,15 @@ function emptyForm(): QuestionFormState {
 
 function formFromQuestion(question: ExamQuestion): QuestionFormState {
   return {
+    questionType: question.questionType ?? 'OBJECTIVE',
     questionText: question.questionText,
-    optionA: question.optionA,
-    optionB: question.optionB,
-    optionC: question.optionC,
-    optionD: question.optionD,
-    correctAnswer: question.correctAnswer,
+    optionA: question.optionA ?? '',
+    optionB: question.optionB ?? '',
+    optionC: question.optionC ?? '',
+    optionD: question.optionD ?? '',
+    correctAnswer: question.correctAnswer ?? 'A',
+    expectedAnswer: question.expectedAnswer ?? '',
+    markingGuidance: question.markingGuidance ?? '',
     difficultyLevel: question.difficultyLevel,
     marks: String(question.marks),
     timeLimitSeconds:
@@ -182,16 +201,27 @@ function formFromQuestion(question: ExamQuestion): QuestionFormState {
 
 function buildQuestionPayload(form: QuestionFormState): QuestionPayload {
   const time = form.timeLimitSeconds.trim();
+  const isEssay = form.questionType === 'ESSAY';
   const payload: QuestionPayload = {
+    questionType: form.questionType,
     questionText: form.questionText.trim(),
-    optionA: form.optionA.trim(),
-    optionB: form.optionB.trim(),
-    optionC: form.optionC.trim(),
-    optionD: form.optionD.trim(),
-    correctAnswer: form.correctAnswer,
     difficultyLevel: form.difficultyLevel,
     marks: Number(form.marks) || 1,
   };
+  if (isEssay) {
+    if (form.expectedAnswer.trim()) {
+      payload.expectedAnswer = form.expectedAnswer.trim();
+    }
+    if (form.markingGuidance.trim()) {
+      payload.markingGuidance = form.markingGuidance.trim();
+    }
+  } else {
+    payload.optionA = form.optionA.trim();
+    payload.optionB = form.optionB.trim();
+    payload.optionC = form.optionC.trim();
+    payload.optionD = form.optionD.trim();
+    payload.correctAnswer = form.correctAnswer;
+  }
   if (time !== '' && Number.isInteger(Number(time)) && Number(time) >= 3) {
     payload.timeLimitSeconds = Number(time);
   }
@@ -826,24 +856,52 @@ export function QuestionsClient({ roleCode }: { roleCode: string }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                    {questions.map((q, idx) => (
+                    {questions.map((q, idx) => {
+                      const isEssay = q.questionType === 'ESSAY';
+                      return (
                       <tr key={q.id}>
                         <td className="px-3 py-3 text-xs font-bold text-zinc-600 dark:text-slate-400">{idx + 1}</td>
                         <td className="px-3 py-3">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
+                              isEssay
+                                ? 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-300 dark:border-purple-800'
+                                : 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-300 dark:border-blue-800'
+                            }`}>
+                              {isEssay ? '✍️ Essay / Open' : '🔘 Objective (MCQ)'}
+                            </span>
+                          </div>
                           <p className="font-bold text-zinc-950 dark:text-slate-100">
                             {q.questionText}
                           </p>
-                          <ul className="mt-1.5 grid grid-cols-1 gap-1 text-xs font-semibold text-zinc-700 dark:text-slate-300 sm:grid-cols-2">
-                            <li className={q.correctAnswer === 'A' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>A. {q.optionA}</li>
-                            <li className={q.correctAnswer === 'B' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>B. {q.optionB}</li>
-                            <li className={q.correctAnswer === 'C' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>C. {q.optionC}</li>
-                            <li className={q.correctAnswer === 'D' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>D. {q.optionD}</li>
-                          </ul>
+                          {isEssay ? (
+                            <div className="mt-1.5 space-y-1 text-xs text-zinc-600 dark:text-slate-400">
+                              {q.expectedAnswer && (
+                                <p><strong className="text-zinc-700 dark:text-slate-300">Expected Reference:</strong> {q.expectedAnswer}</p>
+                              )}
+                              {q.markingGuidance && (
+                                <p><strong className="text-zinc-700 dark:text-slate-300">Grading Guidance:</strong> {q.markingGuidance}</p>
+                              )}
+                            </div>
+                          ) : (
+                            <ul className="mt-1.5 grid grid-cols-1 gap-1 text-xs font-semibold text-zinc-700 dark:text-slate-300 sm:grid-cols-2">
+                              <li className={q.correctAnswer === 'A' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>A. {q.optionA}</li>
+                              <li className={q.correctAnswer === 'B' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>B. {q.optionB}</li>
+                              <li className={q.correctAnswer === 'C' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>C. {q.optionC}</li>
+                              <li className={q.correctAnswer === 'D' ? 'font-black text-emerald-700 dark:text-emerald-300' : ''}>D. {q.optionD}</li>
+                            </ul>
+                          )}
                         </td>
                         <td className="px-3 py-3">
-                          <Badge color={ANSWER_COLORS[q.correctAnswer] ?? 'gray'}>
-                            {q.correctAnswer}
-                          </Badge>
+                          {isEssay ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-1 text-xs font-bold text-purple-700 dark:bg-purple-950/50 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                              AI + Teacher
+                            </span>
+                          ) : (
+                            <Badge color={ANSWER_COLORS[q.correctAnswer] ?? 'gray'}>
+                              {q.correctAnswer}
+                            </Badge>
+                          )}
                         </td>
                         <td className="px-3 py-3">
                           <Badge
@@ -912,7 +970,8 @@ export function QuestionsClient({ roleCode }: { roleCode: string }) {
                           )}
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1024,15 +1083,17 @@ function QuestionEditorModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const isEssay = form.questionType === 'ESSAY';
   const time = form.timeLimitSeconds.trim();
   const timeValid =
     time === '' || (Number.isInteger(Number(time)) && Number(time) >= 3);
   const canSubmit =
     form.questionText.trim() !== '' &&
-    form.optionA.trim() !== '' &&
-    form.optionB.trim() !== '' &&
-    form.optionC.trim() !== '' &&
-    form.optionD.trim() !== '' &&
+    (isEssay ||
+      (form.optionA.trim() !== '' &&
+        form.optionB.trim() !== '' &&
+        form.optionC.trim() !== '' &&
+        form.optionD.trim() !== '')) &&
     Number(form.marks) >= 0 &&
     timeValid &&
     !submitting;
@@ -1083,56 +1144,122 @@ function QuestionEditorModal({
         </>
       }
     >
-      <div className="max-h-[70vh] space-y-3 overflow-y-auto pr-1">
+      <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
         {error && <ErrorBanner message={error} />}
 
-        <Textarea
-          label="Question"
-          value={form.questionText}
-          onChange={(e) => setForm({ ...form, questionText: e.target.value })}
-          placeholder="Type the question…"
-        />
-
+        {/* Question Type Toggle */}
         <div>
-          <p className="mb-1 text-sm font-bold text-zinc-700 dark:text-slate-300">Options</p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Input
-              label="Option A"
-              value={form.optionA}
-              onChange={(e) => setForm({ ...form, optionA: e.target.value })}
-            />
-            <Input
-              label="Option B"
-              value={form.optionB}
-              onChange={(e) => setForm({ ...form, optionB: e.target.value })}
-            />
-            <Input
-              label="Option C"
-              value={form.optionC}
-              onChange={(e) => setForm({ ...form, optionC: e.target.value })}
-            />
-            <Input
-              label="Option D"
-              value={form.optionD}
-              onChange={(e) => setForm({ ...form, optionD: e.target.value })}
-            />
+          <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-slate-400">
+            Question Format
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, questionType: 'OBJECTIVE' })}
+              className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-bold transition-all ${
+                !isEssay
+                  ? 'border-indigo-600 bg-indigo-50 text-indigo-900 shadow-xs dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-200'
+                  : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
+              }`}
+            >
+              <span>🔘 Objective (Multiple Choice)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, questionType: 'ESSAY' })}
+              className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-bold transition-all ${
+                isEssay
+                  ? 'border-purple-600 bg-purple-50 text-purple-900 shadow-xs dark:border-purple-500 dark:bg-purple-950/60 dark:text-purple-200'
+                  : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-slate-300'
+              }`}
+            >
+              <span>✍️ Essay (Written Response)</span>
+            </button>
           </div>
         </div>
 
+        <Textarea
+          label={isEssay ? 'Essay Prompt / Question Instructions' : 'Question Prompt'}
+          value={form.questionText}
+          onChange={(e) => setForm({ ...form, questionText: e.target.value })}
+          placeholder={isEssay ? 'e.g. Discuss the socio-economic impacts of climate change in West Africa…' : 'Type the question…'}
+        />
+
+        {/* Objective Options */}
+        {!isEssay ? (
+          <div>
+            <p className="mb-1 text-sm font-bold text-zinc-700 dark:text-slate-300">Options</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Input
+                label="Option A"
+                value={form.optionA}
+                onChange={(e) => setForm({ ...form, optionA: e.target.value })}
+              />
+              <Input
+                label="Option B"
+                value={form.optionB}
+                onChange={(e) => setForm({ ...form, optionB: e.target.value })}
+              />
+              <Input
+                label="Option C"
+                value={form.optionC}
+                onChange={(e) => setForm({ ...form, optionC: e.target.value })}
+              />
+              <Input
+                label="Option D"
+                value={form.optionD}
+                onChange={(e) => setForm({ ...form, optionD: e.target.value })}
+              />
+            </div>
+          </div>
+        ) : (
+          /* Essay Guidance & Reference Response */
+          <div className="space-y-3 rounded-2xl border border-purple-200 bg-purple-50/50 p-4 dark:border-purple-900/60 dark:bg-purple-950/30">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-purple-900 dark:text-purple-300">
+                📝 Essay Evaluation Guidance (For AI & Grader Reference)
+              </span>
+            </div>
+            <Textarea
+              label="Expected Reference Answer / Model Points (Optional)"
+              value={form.expectedAnswer}
+              onChange={(e) => setForm({ ...form, expectedAnswer: e.target.value })}
+              placeholder="Key facts, concepts, arguments, or model points that a high-scoring response should cover…"
+            />
+            <Textarea
+              label="Marking Guidance & Scoring Rubric Notes (Optional)"
+              value={form.markingGuidance}
+              onChange={(e) => setForm({ ...form, markingGuidance: e.target.value })}
+              placeholder="e.g. 5 marks for introduction and definition, 10 marks for 3 detailed points, 5 marks for conclusion and clarity."
+            />
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-3">
-          <Select
-            label="Correct answer"
-            value={form.correctAnswer}
-            onChange={(e) =>
-              setForm({ ...form, correctAnswer: e.target.value as AnswerKey })
-            }
-          >
-            {ANSWER_KEYS.map((key) => (
-              <option key={key} value={key}>
-                {key}
-              </option>
-            ))}
-          </Select>
+          {!isEssay ? (
+            <Select
+              label="Correct answer"
+              value={form.correctAnswer}
+              onChange={(e) =>
+                setForm({ ...form, correctAnswer: e.target.value as AnswerKey })
+              }
+            >
+              {ANSWER_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  {key}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <div>
+              <label className="mb-1 block text-xs font-bold text-zinc-700 dark:text-slate-300">
+                Grading Mode
+              </label>
+              <div className="rounded-lg border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-purple-900 dark:border-purple-800 dark:bg-zinc-800 dark:text-purple-200">
+                AI Suggested + Teacher Review
+              </div>
+            </div>
+          )}
           <Select
             label="Difficulty"
             value={form.difficultyLevel}
@@ -1171,7 +1298,7 @@ function QuestionEditorModal({
         </div>
 
         <Textarea
-          label="Explanation (optional)"
+          label="Explanation / Teacher Comments (optional)"
           value={form.explanation}
           onChange={(e) => setForm({ ...form, explanation: e.target.value })}
         />

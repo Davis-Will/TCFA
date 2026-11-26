@@ -14,6 +14,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  AssessmentScoringMode,
+  AssessmentType,
   ExamStatus,
   ScoringStrategyType,
 } from '../../../generated/prisma/enums';
@@ -66,6 +68,32 @@ export class CreateExamDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional()
+  @IsString()
+  instructions?: string;
+
+  @IsOptional()
+  @IsEnum(AssessmentType)
+  assessmentType?: AssessmentType;
+
+  @IsOptional()
+  @IsEnum(AssessmentScoringMode)
+  scoringMode?: AssessmentScoringMode;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  assessmentWeight?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  allowLateSubmission?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isLocked?: boolean;
 
   @IsOptional()
   @Type(() => Date)
@@ -184,6 +212,32 @@ export class UpdateExamDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional()
+  @IsString()
+  instructions?: string;
+
+  @IsOptional()
+  @IsEnum(AssessmentType)
+  assessmentType?: AssessmentType;
+
+  @IsOptional()
+  @IsEnum(AssessmentScoringMode)
+  scoringMode?: AssessmentScoringMode;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  assessmentWeight?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  allowLateSubmission?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isLocked?: boolean;
 
   @IsOptional()
   @Type(() => Date)
@@ -328,6 +382,14 @@ export class QueryExamsDto {
   @IsOptional()
   @IsEnum(ExamStatus)
   status?: ExamStatus;
+
+  @IsOptional()
+  @IsEnum(AssessmentType)
+  assessmentType?: AssessmentType;
+
+  @IsOptional()
+  @IsEnum(AssessmentScoringMode)
+  scoringMode?: AssessmentScoringMode;
 
   @IsOptional()
   @IsString()

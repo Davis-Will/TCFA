@@ -10,20 +10,30 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { AnswerKey, DifficultyLevel } from '../../../generated/prisma/enums';
+import {
+  AnswerKey,
+  DifficultyLevel,
+  QuestionType,
+} from '../../../generated/prisma/enums';
 
 export class CreateQuestionDto {
+  @IsOptional()
+  @IsEnum(QuestionType)
+  questionType?: QuestionType;
+
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(2000)
   questionText: string;
 
+  @IsOptional()
   @IsString()
   @MaxLength(500)
-  optionA: string;
+  optionA?: string;
 
+  @IsOptional()
   @IsString()
   @MaxLength(500)
-  optionB: string;
+  optionB?: string;
 
   @IsOptional()
   @IsString()
@@ -35,8 +45,20 @@ export class CreateQuestionDto {
   @MaxLength(500)
   optionD?: string;
 
+  @IsOptional()
   @IsEnum(AnswerKey)
-  correctAnswer: AnswerKey;
+  correctAnswer?: AnswerKey;
+
+  @IsOptional()
+  @IsString()
+  expectedAnswer?: string;
+
+  @IsOptional()
+  rubric?: any;
+
+  @IsOptional()
+  @IsString()
+  markingGuidance?: string;
 
   @IsOptional()
   @IsEnum(DifficultyLevel)
@@ -59,8 +81,12 @@ export class CreateQuestionDto {
 
 export class UpdateQuestionDto {
   @IsOptional()
+  @IsEnum(QuestionType)
+  questionType?: QuestionType;
+
+  @IsOptional()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(2000)
   questionText?: string;
 
   @IsOptional()
@@ -86,6 +112,17 @@ export class UpdateQuestionDto {
   @IsOptional()
   @IsEnum(AnswerKey)
   correctAnswer?: AnswerKey;
+
+  @IsOptional()
+  @IsString()
+  expectedAnswer?: string;
+
+  @IsOptional()
+  rubric?: any;
+
+  @IsOptional()
+  @IsString()
+  markingGuidance?: string;
 
   @IsOptional()
   @IsEnum(DifficultyLevel)

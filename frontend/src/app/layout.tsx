@@ -5,9 +5,9 @@ import { ToastProvider } from "@/components/ui";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TCFA | Timed Cognitive Fluency Assessment",
+  title: "SPIP | Academic Management & Learning Platform",
   description:
-    "Offline-first assessment and performance analytics platform for schools.",
+    "Comprehensive academic learning, assessment, and performance reporting platform for schools.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

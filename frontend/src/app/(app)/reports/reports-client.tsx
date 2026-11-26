@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import {
   Badge,
@@ -306,6 +306,55 @@ function getDynamicFormTeacherRemark(st: StudentReportRow): string {
   return `${pick(openings, 5)} ${pick(bodies, 6)} ${pick(closings, 7)}`;
 }
 
+function sortReportStudents(rawList: StudentReportRow[] | undefined, rankingMethod: string): StudentReportRow[] {
+  if (!rawList) return [];
+
+  const assessed = rawList.filter((s) => s.isAssessed);
+  const unassessed = rawList.filter((s) => !s.isAssessed);
+
+  const sortFns: Record<string, (a: StudentReportRow, b: StudentReportRow) => number> = {
+    OVERALL_BEST: (a, b) => (b.cognitiveFluencyIndex ?? 0) - (a.cognitiveFluencyIndex ?? 0),
+    COGNITIVE_FLUENCY: (a, b) => (b.cognitiveFluencyIndex ?? 0) - (a.cognitiveFluencyIndex ?? 0),
+    HIGHEST_FLUENCY: (a, b) => (b.cognitiveFluencyIndex ?? 0) - (a.cognitiveFluencyIndex ?? 0),
+    HIGHEST_SCORE: (a, b) => (b.percentageScore ?? 0) - (a.percentageScore ?? 0),
+    ACADEMIC_SCORE: (a, b) => (b.percentageScore ?? 0) - (a.percentageScore ?? 0),
+    HIGHEST_ACCURACY: (a, b) => (b.accuracyPct ?? 0) - (a.accuracyPct ?? 0),
+    HIGHEST_SPEED: (a, b) => (b.speedScore ?? 0) - (a.speedScore ?? 0),
+    FASTEST_RESPONSE: (a, b) => (a.averageResponseTimeSeconds ?? 999) - (b.averageResponseTimeSeconds ?? 999),
+    BEST_SPEED_ACCURACY: (a, b) =>
+      (b.speedScore ?? 0) * 0.45 +
+      (b.accuracyPct ?? 0) * 0.55 -
+      ((a.speedScore ?? 0) * 0.45 + (a.accuracyPct ?? 0) * 0.55),
+    LOWEST_PERFORMANCE: (a, b) => (a.percentageScore ?? 0) - (b.percentageScore ?? 0),
+    ALPHABETICAL: (a, b) => a.studentName.localeCompare(b.studentName),
+  };
+
+  const fn = sortFns[rankingMethod] ?? sortFns.OVERALL_BEST;
+  const sortedAssessed = [...assessed].sort((a, b) => {
+    const primary = fn(a, b);
+    if (Math.abs(primary) > 0.001) return primary;
+    const bPct = b.percentageScore ?? 0;
+    const aPct = a.percentageScore ?? 0;
+    if (Math.abs(bPct - aPct) > 0.001) return bPct - aPct;
+    const bAcc = b.accuracyPct ?? 0;
+    const aAcc = a.accuracyPct ?? 0;
+    if (Math.abs(bAcc - aAcc) > 0.001) return bAcc - aAcc;
+    const bSpd = b.speedScore ?? 0;
+    const aSpd = a.speedScore ?? 0;
+    if (Math.abs(bSpd - aSpd) > 0.001) return bSpd - aSpd;
+    const bCns = b.consistencyPct ?? 0;
+    const aCns = a.consistencyPct ?? 0;
+    if (Math.abs(bCns - aCns) > 0.001) return bCns - aCns;
+    return a.studentName.localeCompare(b.studentName);
+  });
+
+  const rankedAssessed = sortedAssessed.map((st, idx) => ({ ...st, rank: idx + 1 }));
+  const sortedUnassessed = [...unassessed].sort((a, b) => a.studentName.localeCompare(b.studentName));
+  const rankedUnassessed = sortedUnassessed.map((st) => ({ ...st, rank: null }));
+
+  return [...rankedAssessed, ...rankedUnassessed];
+}
+
 export function ReportsClient({ roleCode }: { roleCode: string }) {
   const isSuper = roleCode === 'SUPER_ADMIN';
 
@@ -471,64 +520,148 @@ export function ReportsClient({ roleCode }: { roleCode: string }) {
     window.print();
   }
 
+  function handleExportCsv() {
+    if (!report || !sortedStudents.length) return;
+
+    function escapeCsv(val: string | number | null | undefined): string {
+      if (val === null || val === undefined) return '""';
+      const str = String(val);
+      if (str.includes('"') || str.includes(',') || str.includes('\n') || str.includes('\r')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return `"${str}"`;
+    }
+
+    const rows: string[][] = [];
+
+    if (reportMode === 'CLASS_SUMMARY') {
+      const headers = [
+        'Rank',
+        'Student Name',
+        'Admission No',
+        'Gender',
+        'Class',
+        'Arm',
+        ...classSubjects.flatMap((cs) => [
+          `${cs.name} Score (%)`,
+          `${cs.name} Grade`,
+          `${cs.name} Remark`,
+        ]),
+        'Total Score Obtained',
+        'Total Possible Score',
+        'Average Score (%)',
+        'Final Grade',
+        'Remark',
+        'Cognitive Fluency Index (CFI)',
+        'Accuracy Rate (%)',
+        'Speed Score',
+      ];
+      rows.push(headers);
+
+      sortedStudents.forEach((st) => {
+        const rowData: string[] = [
+          st.rank ? String(st.rank) : '-',
+          st.studentName,
+          st.studentCode,
+          st.gender || '-',
+          st.className,
+          st.armName || '-',
+        ];
+
+        classSubjects.forEach((cs) => {
+          const sub = st.allClassSubjects?.find((s) => s.subjectId === cs.id);
+          if (sub && sub.isAssessed && sub.percentageScore !== null) {
+            rowData.push(
+              `${sub.percentageScore}%`,
+              sub.grade || '-',
+              sub.remark || '-',
+            );
+          } else {
+            rowData.push('-', '-', '-');
+          }
+        });
+
+        rowData.push(
+          st.totalScoreObtained !== null ? String(st.totalScoreObtained) : '-',
+          st.totalPossibleScore !== null ? String(st.totalPossibleScore) : '-',
+          st.percentageScore !== null ? `${st.percentageScore}%` : '-',
+          st.grade || '-',
+          st.academicRemark || '-',
+          st.cognitiveFluencyIndex !== null ? String(st.cognitiveFluencyIndex) : '-',
+          st.accuracyPct !== null ? `${st.accuracyPct}%` : '-',
+          st.speedScore !== null ? String(st.speedScore) : '-',
+        );
+
+        rows.push(rowData);
+      });
+    } else {
+      const headers = [
+        'Rank',
+        'Student Name',
+        'Admission No',
+        'Gender',
+        'Class',
+        'Arm',
+        'Total Score Obtained',
+        'Total Possible Score',
+        'Percentage Score (%)',
+        'Grade',
+        'Academic Remark',
+        'Passed/Failed',
+        'Cognitive Fluency Index (CFI)',
+        'Accuracy Rate (%)',
+        'Speed Score',
+        'Avg Response Time (s)',
+        'Consistency Rate (%)',
+        'Completion Rate (%)',
+      ];
+      rows.push(headers);
+
+      sortedStudents.forEach((st) => {
+        rows.push([
+          st.rank ? String(st.rank) : '-',
+          st.studentName,
+          st.studentCode,
+          st.gender || '-',
+          st.className,
+          st.armName || '-',
+          st.totalScoreObtained !== null ? String(st.totalScoreObtained) : '-',
+          st.totalPossibleScore !== null ? String(st.totalPossibleScore) : '-',
+          st.percentageScore !== null ? `${st.percentageScore}%` : '-',
+          st.grade || '-',
+          st.academicRemark || '-',
+          st.passed === true ? 'Passed' : st.passed === false ? 'Failed' : '-',
+          st.cognitiveFluencyIndex !== null ? String(st.cognitiveFluencyIndex) : '-',
+          st.accuracyPct !== null ? `${st.accuracyPct}%` : '-',
+          st.speedScore !== null ? String(st.speedScore) : '-',
+          st.averageResponseTimeSeconds !== null ? `${st.averageResponseTimeSeconds}s` : '-',
+          st.consistencyPct !== null ? `${st.consistencyPct}%` : '-',
+          st.completionRatePct !== null ? `${st.completionRatePct}%` : '-',
+        ]);
+      });
+    }
+
+    const csvContent = rows.map((r) => r.map(escapeCsv).join(',')).join('\r\n');
+    const filename = `${report.meta.className.replace(/\s+/g, '_')}_${reportMode}_${report.meta.term.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 10)}.csv`;
+
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
   const classSubjects = report?.meta.classSubjects ?? [];
 
   // Reactive Client Sorting by Ranking Criteria across ALL view modes
-  const sortedStudents = useMemo(() => {
-    const rawList = report?.students;
-    if (!rawList) return [];
-
-    const assessed = rawList.filter((s) => s.isAssessed);
-    const unassessed = rawList.filter((s) => !s.isAssessed);
-
-    const sortFns: Record<string, (a: StudentReportRow, b: StudentReportRow) => number> = {
-      OVERALL_BEST: (a, b) => (b.cognitiveFluencyIndex ?? 0) - (a.cognitiveFluencyIndex ?? 0),
-      COGNITIVE_FLUENCY: (a, b) => (b.cognitiveFluencyIndex ?? 0) - (a.cognitiveFluencyIndex ?? 0),
-      HIGHEST_FLUENCY: (a, b) => (b.cognitiveFluencyIndex ?? 0) - (a.cognitiveFluencyIndex ?? 0),
-      HIGHEST_SCORE: (a, b) => (b.percentageScore ?? 0) - (a.percentageScore ?? 0),
-      ACADEMIC_SCORE: (a, b) => (b.percentageScore ?? 0) - (a.percentageScore ?? 0),
-      HIGHEST_ACCURACY: (a, b) => (b.accuracyPct ?? 0) - (a.accuracyPct ?? 0),
-      HIGHEST_SPEED: (a, b) => (b.speedScore ?? 0) - (a.speedScore ?? 0),
-      FASTEST_RESPONSE: (a, b) => (a.averageResponseTimeSeconds ?? 999) - (b.averageResponseTimeSeconds ?? 999),
-      BEST_SPEED_ACCURACY: (a, b) =>
-        (b.speedScore ?? 0) * 0.45 +
-        (b.accuracyPct ?? 0) * 0.55 -
-        ((a.speedScore ?? 0) * 0.45 + (a.accuracyPct ?? 0) * 0.55),
-      LOWEST_PERFORMANCE: (a, b) => (a.percentageScore ?? 0) - (b.percentageScore ?? 0),
-      ALPHABETICAL: (a, b) => a.studentName.localeCompare(b.studentName),
-    };
-
-    const fn = sortFns[rankingMethod] ?? sortFns.OVERALL_BEST;
-    assessed.sort((a, b) => {
-      const primary = fn(a, b);
-      if (Math.abs(primary) > 0.001) return primary;
-      // Deterministic tie-breaker chain
-      const bPct = b.percentageScore ?? 0;
-      const aPct = a.percentageScore ?? 0;
-      if (Math.abs(bPct - aPct) > 0.001) return bPct - aPct;
-      const bAcc = b.accuracyPct ?? 0;
-      const aAcc = a.accuracyPct ?? 0;
-      if (Math.abs(bAcc - aAcc) > 0.001) return bAcc - aAcc;
-      const bSpd = b.speedScore ?? 0;
-      const aSpd = a.speedScore ?? 0;
-      if (Math.abs(bSpd - aSpd) > 0.001) return bSpd - aSpd;
-      const bCns = b.consistencyPct ?? 0;
-      const aCns = a.consistencyPct ?? 0;
-      if (Math.abs(bCns - aCns) > 0.001) return bCns - aCns;
-      return a.studentName.localeCompare(b.studentName);
-    });
-
-    const rankedAssessed = assessed.map((st, idx) => ({ ...st, rank: idx + 1 }));
-    unassessed.sort((a, b) => a.studentName.localeCompare(b.studentName));
-    const rankedUnassessed = unassessed.map((st) => ({ ...st, rank: null }));
-
-    return [...rankedAssessed, ...rankedUnassessed];
-  }, [report, rankingMethod]);
-
-  const studentsToRender = useMemo(() => {
-    if (!studentId) return sortedStudents;
-    return sortedStudents.filter((s) => s.studentId === studentId || s.studentCode === studentId);
-  }, [sortedStudents, studentId]);
+  const sortedStudents = sortReportStudents(report?.students, rankingMethod);
+  const studentsToRender = studentId
+    ? sortedStudents.filter((s) => s.studentId === studentId || s.studentCode === studentId)
+    : sortedStudents;
 
   return (
     <div className="space-y-6">
@@ -542,7 +675,7 @@ export function ReportsClient({ roleCode }: { roleCode: string }) {
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-indigo-200 backdrop-blur-md border border-white/15">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                TCFA ACADEMIC INTELLIGENCE ENGINE
+                SPIP ACADEMIC REPORTING &amp; INTELLIGENCE ENGINE
               </div>
               {activeSession && (
                 <div className="inline-flex items-center gap-2 rounded-full bg-indigo-500/20 px-3 py-1 text-xs font-extrabold text-indigo-100 backdrop-blur-md border border-indigo-400/30">
@@ -567,6 +700,16 @@ export function ReportsClient({ roleCode }: { roleCode: string }) {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
               Refresh Data
+            </button>
+            <button
+              onClick={handleExportCsv}
+              disabled={!report || sortedStudents.length === 0}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-2.5 text-xs font-black shadow-lg shadow-emerald-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              Export Excel / CSV
             </button>
             <button
               onClick={handlePrint}
@@ -944,7 +1087,7 @@ export function ReportsClient({ roleCode }: { roleCode: string }) {
               </div>
 
               {/* INTELLIGENCE MATTERS & ANALYTICAL INSIGHTS PANEL */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 pt-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 pt-2">
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
                   <span className="font-black text-emerald-900 dark:text-emerald-200 uppercase tracking-wider text-[11px]">
                     {report.summary.assessedStudentsCount < report.summary.totalStudentsInClass

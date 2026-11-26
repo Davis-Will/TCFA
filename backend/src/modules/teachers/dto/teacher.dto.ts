@@ -8,7 +8,7 @@ import {
   IsString,
   MinLength,
 } from 'class-validator';
-import { Gender } from '../../../generated/prisma/enums';
+import { Gender, RoleCode } from '../../../generated/prisma/enums';
 
 export class CreateTeacherDto {
   @IsString()
@@ -29,6 +29,10 @@ export class CreateTeacherDto {
   @IsOptional()
   @IsString()
   schoolId?: string;
+
+  @IsOptional()
+  @IsEnum(RoleCode)
+  roleCode?: RoleCode;
 
   @IsString()
   @MinLength(8)
@@ -67,6 +71,10 @@ export class UpdateTeacherDto {
   @IsString()
   @IsNotEmpty()
   username?: string;
+
+  @IsOptional()
+  @IsEnum(RoleCode)
+  roleCode?: RoleCode;
 
   @IsOptional()
   @IsString()

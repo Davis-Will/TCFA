@@ -126,22 +126,10 @@ export function ExamHistoryClient() {
                         </span>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-zinc-700 dark:text-slate-300">
-                        <span className="rounded-lg bg-indigo-50 px-2 py-0.5 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
-                          Knowledge:{' '}
-                          <strong className="text-indigo-950 dark:text-white">
-                            {parseFloat((Number(result.totalMarksObtained) || 0).toFixed(2))}
-                          </strong>
-                        </span>
-                        <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                          Speed:{' '}
-                          <strong className="text-amber-950 dark:text-amber-200">
-                            +{parseFloat((Number(result.totalSpeedBonus) || 0).toFixed(2))}
-                          </strong>
-                        </span>
-                        <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                          Final Score:{' '}
+                        <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          Score:{' '}
                           <strong className="text-emerald-950 dark:text-emerald-200">
-                            {totalEarned} / {totalPossible}
+                            {totalEarned} / {totalPossible} ({finalPercentage}%)
                           </strong>
                         </span>
                         <span>

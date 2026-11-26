@@ -6,6 +6,7 @@ const ALLOWED = [
   'SUPER_ADMIN',
   'SCHOOL_ADMIN',
   'TEACHER',
+  'FORM_TEACHER',
 ];
 
 export default async function ExamsPage() {

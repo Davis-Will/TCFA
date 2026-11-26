@@ -38,17 +38,19 @@ export function UpcomingExamsClient() {
     apiFetch<AvailableExam[]>('exams/mine')
       .then((data) => {
         const now = Date.now();
+        const items = Array.isArray(data) ? data : [];
         setExams(
-          data
+          items
             .filter(
               (exam) =>
+                exam &&
                 exam.startTime &&
                 new Date(exam.startTime).getTime() > now,
             )
             .sort(
               (a, b) =>
-                new Date(a.startTime!).getTime() -
-                new Date(b.startTime!).getTime(),
+                new Date(a?.startTime ?? 0).getTime() -
+                new Date(b?.startTime ?? 0).getTime(),
             ),
         );
       })

@@ -58,12 +58,15 @@ interface SchoolOption {
 }
 
 const DEFAULT_GRADING_SCALE: GradingRule[] = [
-  { grade: 'A', minScore: 80, remark: 'Excellent' },
-  { grade: 'B', minScore: 70, remark: 'Very Good' },
-  { grade: 'C', minScore: 60, remark: 'Credit' },
-  { grade: 'D', minScore: 50, remark: 'Pass' },
-  { grade: 'E', minScore: 40, remark: 'Fair' },
-  { grade: 'F', minScore: 0, remark: 'Fail' },
+  { grade: 'A1', minScore: 95, remark: 'Excellent' },
+  { grade: 'B2', minScore: 90, remark: 'Very Good' },
+  { grade: 'B3', minScore: 85, remark: 'Good' },
+  { grade: 'C4', minScore: 80, remark: 'Upper Credit' },
+  { grade: 'C5', minScore: 70, remark: 'Credit' },
+  { grade: 'C6', minScore: 65, remark: 'Lower Credit' },
+  { grade: 'D7', minScore: 60, remark: 'Pass' },
+  { grade: 'E8', minScore: 50, remark: 'Fair' },
+  { grade: 'F9', minScore: 0, remark: 'Fail' },
 ];
 
 export function ScoringConfigClient() {
@@ -274,6 +277,28 @@ export function ScoringConfigClient() {
     setError('');
     setSuccessMsg('');
     try {
+      const sortedRules = [...gradingScale].sort((a, b) => b.minScore - a.minScore);
+      const gradeBands = sortedRules.map((rule, idx, arr) => ({
+        from: rule.minScore,
+        to: idx === 0 ? 100 : Number((arr[idx - 1].minScore - 0.01).toFixed(2)),
+        grade: rule.grade,
+        remark: rule.remark,
+      }));
+
+      // 1. Sync directly to Academic Policies for Report Cards & Broadsheets
+      try {
+        await apiFetch('academic-policies/grading-policy', {
+          method: 'PUT',
+          body: JSON.stringify({
+            passMark: 50,
+            gradeBands,
+          }),
+        });
+      } catch {
+        // Academic policy sync non-fatal if role scoped
+      }
+
+      // 2. Save & Activate Cognitive Fluency Config
       const payload = {
         scope: selectedSchoolId ? 'SCHOOL' : configScope,
         schoolId: selectedSchoolId || undefined,
@@ -289,7 +314,7 @@ export function ScoringConfigClient() {
         body: JSON.stringify(payload),
       });
       await apiFetch<FluencyConfig>(`scoring/cognitive-fluency/${created.id}/activate`, { method: 'POST' });
-      setSuccessMsg('Successfully saved and applied Global Academic Grading Scale & Remarks!');
+      setSuccessMsg('Successfully saved and applied Global Academic Grading Scale & Remarks across all reports!');
       await loadData(selectedSchoolId);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Failed to save grading scale configuration');

@@ -146,7 +146,7 @@ export function NotificationCenter({ user }: { user: AuthUser }) {
               Notifications
             </p>
             <p className="text-xs text-zinc-500 dark:text-slate-400">
-              Live updates across TCFA
+              Live updates across SPIP
             </p>
           </div>
           <div className="max-h-72 overflow-y-auto">

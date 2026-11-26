@@ -5,7 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ExamStatus, RoleCode } from '../../generated/prisma/client';
+import {
+  ExamStatus,
+  QuestionType,
+  RoleCode,
+} from '../../generated/prisma/client';
 import type { AuthenticatedUser } from '../../common/types/authenticated-user.interface';
 import {
   requireSchoolScope,
@@ -141,15 +145,22 @@ export class QuestionsService {
     });
 
     const marks = dto.marks ?? 1;
+    const qType = dto.questionType ?? QuestionType.OBJECTIVE;
+
     const question = await this.prisma.question.create({
       data: {
         examId,
+        questionType: qType,
         questionText: dto.questionText,
-        optionA: dto.optionA,
-        optionB: dto.optionB,
-        optionC: dto.optionC ?? '',
-        optionD: dto.optionD ?? '',
-        correctAnswer: dto.correctAnswer,
+        optionA: qType === QuestionType.OBJECTIVE ? (dto.optionA ?? '') : null,
+        optionB: qType === QuestionType.OBJECTIVE ? (dto.optionB ?? '') : null,
+        optionC: qType === QuestionType.OBJECTIVE ? (dto.optionC ?? '') : null,
+        optionD: qType === QuestionType.OBJECTIVE ? (dto.optionD ?? '') : null,
+        correctAnswer:
+          qType === QuestionType.OBJECTIVE ? dto.correctAnswer : null,
+        expectedAnswer: dto.expectedAnswer,
+        rubric: dto.rubric,
+        markingGuidance: dto.markingGuidance,
         difficultyLevel: dto.difficultyLevel,
         marks,
         timeLimitSeconds: dto.timeLimitSeconds,
@@ -190,15 +201,25 @@ export class QuestionsService {
       const rows = [];
       let idx = existingCount + 1;
       for (const q of dto.questions) {
+        const qType = q.questionType ?? QuestionType.OBJECTIVE;
         const question = await tx.question.create({
           data: {
             examId,
+            questionType: qType,
             questionText: q.questionText,
-            optionA: q.optionA,
-            optionB: q.optionB,
-            optionC: q.optionC ?? '',
-            optionD: q.optionD ?? '',
-            correctAnswer: q.correctAnswer,
+            optionA:
+              qType === QuestionType.OBJECTIVE ? (q.optionA ?? '') : null,
+            optionB:
+              qType === QuestionType.OBJECTIVE ? (q.optionB ?? '') : null,
+            optionC:
+              qType === QuestionType.OBJECTIVE ? (q.optionC ?? '') : null,
+            optionD:
+              qType === QuestionType.OBJECTIVE ? (q.optionD ?? '') : null,
+            correctAnswer:
+              qType === QuestionType.OBJECTIVE ? q.correctAnswer : null,
+            expectedAnswer: q.expectedAnswer,
+            rubric: q.rubric,
+            markingGuidance: q.markingGuidance,
             difficultyLevel: q.difficultyLevel,
             marks: q.marks ?? 1,
             timeLimitSeconds: q.timeLimitSeconds,
@@ -370,12 +391,16 @@ export class QuestionsService {
         const copy = await tx.question.create({
           data: {
             examId: dto.targetExamId,
+            questionType: q.questionType,
             questionText: q.questionText,
             optionA: q.optionA,
             optionB: q.optionB,
             optionC: q.optionC,
             optionD: q.optionD,
             correctAnswer: q.correctAnswer,
+            expectedAnswer: q.expectedAnswer,
+            rubric: q.rubric ?? undefined,
+            markingGuidance: q.markingGuidance,
             difficultyLevel: q.difficultyLevel,
             marks: q.marks,
             timeLimitSeconds: q.timeLimitSeconds,
@@ -409,11 +434,11 @@ export class QuestionsService {
       },
     });
 
-    const multiplier = Number(exam?.correctScore ?? 1);
-    const totalMarks = questions.reduce(
-      (sum, q) => sum + Number(q.marks || 1) * multiplier,
-      0,
-    );
+    const totalMarks = questions.reduce((sum, q) => {
+      const qMark = Number(q.marks);
+      if (qMark && qMark !== 1) return sum + qMark;
+      return sum + Number(exam?.correctScore ?? qMark ?? 1);
+    }, 0);
     const count = questions.length;
 
     const perQuestionTimeSeconds =

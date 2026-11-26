@@ -31,6 +31,7 @@ interface QuestionPayload {
   attemptId: string;
   question: {
     id: string;
+    questionType?: 'OBJECTIVE' | 'ESSAY';
     questionText: string;
     optionA: string;
     optionB: string;
@@ -66,6 +67,18 @@ interface AttemptResult {
   totalMarks: number;
   accuracyScore: number;
   totalTimeSpentSeconds: number;
+  answers?: Array<{
+    id: string;
+    gradingStatus?: string;
+    teacherScore?: number | null;
+    essayText?: string | null;
+    marksAwarded?: number;
+    question?: {
+      id: string;
+      questionType?: string;
+      marks?: number;
+    };
+  }>;
   cognitiveResult: {
     accuracy: number;
     speedSeconds: number;
@@ -99,6 +112,7 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
   const [remaining, setRemaining] = useState(0);
   const [overallRemaining, setOverallRemaining] = useState(0);
   const [selected, setSelected] = useState<AnswerKey | null>(null);
+  const [essayText, setEssayText] = useState('');
   const [accessPasswordInput, setAccessPasswordInput] = useState('');
   const [showAccessPassword, setShowAccessPassword] = useState(false);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
@@ -107,7 +121,13 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
   const [result, setResult] = useState<AttemptResult | null>(null);
 
   const submittedRef = useRef(false);
+  const essayTextRef = useRef('');
   const examStartTimeRef = useRef<number | null>(null);
+
+  const handleEssayChange = (text: string) => {
+    setEssayText(text);
+    essayTextRef.current = text;
+  };
 
   const showQuestion = useCallback((payload: QuestionPayload) => {
     setAttemptId(payload.attemptId);
@@ -117,6 +137,8 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
       setOverallRemaining(payload.overallRemainingSeconds);
     }
     setSelected(null);
+    setEssayText('');
+    essayTextRef.current = '';
     submittedRef.current = false;
     setPhase('question');
   }, []);
@@ -209,14 +231,16 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
   );
 
   const submitAnswer = useCallback(
-    (answerKey: AnswerKey | null, timedOut = false) => {
+    (answerKey: AnswerKey | null, timedOut = false, customEssayText?: string) => {
       if (!question || submittedRef.current) return;
       submittedRef.current = true;
       setSelected(answerKey);
       setSubmittingAnswer(true);
       setError('');
 
-      const isTimedOut = timedOut || answerKey === null;
+      const textToSubmit = customEssayText !== undefined ? customEssayText : essayTextRef.current;
+      const isEssay = question.question.questionType === 'ESSAY';
+      const isTimedOut = timedOut || (!isEssay && answerKey === null);
 
       apiFetch<{ completed: boolean; nextQuestion: QuestionPayload | null }>(
         `attempts/${attemptId}/answer`,
@@ -224,6 +248,7 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
           method: 'POST',
           body: JSON.stringify({
             selectedAnswer: answerKey ?? undefined,
+            essayText: isEssay ? (textToSubmit.trim() || undefined) : undefined,
             timedOut: isTimedOut,
           }),
         },
@@ -538,6 +563,7 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
 
   // ACTIVE DEDICATED FULL-SCREEN EXAM MODE
   if (phase === 'question' && question && exam) {
+    const isEssay = question.question.questionType === 'ESSAY';
     // Filter out null, undefined, empty-string, or whitespace-only option fields
     const validOptions = OPTION_KEYS.filter((opt) => {
       const text = question.question[opt.field];
@@ -545,6 +571,8 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
     });
 
     const progressPercentage = Math.round((question.sequenceOrder / question.totalQuestions) * 100);
+    const wordCount = essayText.trim() ? essayText.trim().split(/\s+/).length : 0;
+    const charCount = essayText.length;
 
     return (
       <div
@@ -598,9 +626,16 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
           <div className="w-full max-w-3xl space-y-6">
             {/* Progress Badges */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-              <span className="rounded-full bg-indigo-950 px-3 py-1 text-xs font-bold uppercase tracking-wider text-indigo-300 border border-indigo-800/50">
-                Question {question.sequenceOrder} of {question.totalQuestions}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-indigo-950 px-3 py-1 text-xs font-bold uppercase tracking-wider text-indigo-300 border border-indigo-800/50">
+                  Question {question.sequenceOrder} of {question.totalQuestions}
+                </span>
+                {isEssay && (
+                  <span className="rounded-full bg-purple-950 px-3 py-1 text-xs font-bold uppercase tracking-wider text-purple-300 border border-purple-800/50">
+                    ✍️ Essay Response
+                  </span>
+                )}
+              </div>
 
               <div className="flex gap-2 text-xs">
                 <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-medium text-slate-300">
@@ -625,39 +660,74 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
               </h1>
             </div>
 
-            {/* Answer Selection Cards (Only Valid Non-Empty Options Rendered!) */}
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              {validOptions.map((opt) => {
-                const optText = question.question[opt.field];
-                const isSelected = selected === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    disabled={submittingAnswer}
-                    onClick={() => submitAnswer(opt.key)}
-                    className={`group flex items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all sm:p-5 ${
-                      isSelected
-                        ? 'border-indigo-500 bg-indigo-950/80 text-white shadow-lg shadow-indigo-950/50'
-                        : 'border-slate-800 bg-slate-900/90 text-slate-200 hover:border-indigo-600 hover:bg-slate-800/90'
-                    }`}
-                  >
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black transition ${
+            {/* Objective vs Essay Form */}
+            {!isEssay ? (
+              /* Answer Selection Cards (Only Valid Non-Empty Options Rendered!) */
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                {validOptions.map((opt) => {
+                  const optText = question.question[opt.field];
+                  const isSelected = selected === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      disabled={submittingAnswer}
+                      onClick={() => submitAnswer(opt.key)}
+                      className={`group flex items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all sm:p-5 ${
                         isSelected
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-800 text-slate-400 group-hover:bg-indigo-900 group-hover:text-indigo-200'
+                          ? 'border-indigo-500 bg-indigo-950/80 text-white shadow-lg shadow-indigo-950/50'
+                          : 'border-slate-800 bg-slate-900/90 text-slate-200 hover:border-indigo-600 hover:bg-slate-800/90'
                       }`}
                     >
-                      {opt.key}
-                    </span>
-                    <span className="text-base font-semibold leading-normal sm:text-lg">
-                      {optText}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black transition ${
+                          isSelected
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-800 text-slate-400 group-hover:bg-indigo-900 group-hover:text-indigo-200'
+                        }`}
+                      >
+                        {opt.key}
+                      </span>
+                      <span className="text-base font-semibold leading-normal sm:text-lg">
+                        {optText}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Essay Typing Response Box */
+              <div className="space-y-4">
+                <div className="relative">
+                  <textarea
+                    rows={8}
+                    value={essayText}
+                    onChange={(e) => handleEssayChange(e.target.value)}
+                    placeholder="Type your essay / written response here in full sentences and paragraphs…"
+                    className="w-full rounded-2xl border-2 border-slate-700 bg-slate-900 p-4 text-base font-normal text-slate-100 placeholder-slate-500 focus:border-purple-500 focus:outline-hidden focus:ring-1 focus:ring-purple-500 transition shadow-inner leading-relaxed select-text"
+                  />
+                  <div className="absolute bottom-3 right-3 flex items-center gap-2 text-[11px] font-bold text-slate-400 bg-slate-950/80 px-2.5 py-1 rounded-lg border border-slate-800">
+                    <span>{wordCount} words</span>
+                    <span>·</span>
+                    <span>{charCount} chars</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-slate-400">
+                    💡 Responses are scored via AI assistance and confirmed by your teacher.
+                  </p>
+                  <Button
+                    onClick={() => submitAnswer(null, false, essayText)}
+                    loading={submittingAnswer}
+                    disabled={essayText.trim().length === 0}
+                    className="bg-purple-600 px-6 py-2.5 text-sm font-bold text-white hover:bg-purple-500 shadow-lg shadow-purple-600/30"
+                  >
+                    Submit Essay Response →
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {error && (
               <div className="rounded-xl border border-red-800 bg-red-950/90 p-3 text-xs font-bold text-red-200">
@@ -718,31 +788,94 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
 
   // EXAM RESULTS & REVIEW SUMMARY SCREEN (`phase === 'finished'`)
   if (phase === 'finished' && result && exam) {
-    const totalMarks = Number(result.totalMarks) || 100;
-    const totalEarned = Math.min(
-      totalMarks,
-      Number(
-        (
-          Number(result.totalMarksObtained) +
-          Number(result.totalSpeedBonus ?? 0)
-        ).toFixed(2),
-      ),
-    );
+    const hasPendingEssays =
+      result.answers?.some(
+        (a) =>
+          (a.question?.questionType === 'ESSAY' || a.essayText != null) &&
+          a.gradingStatus !== 'TEACHER_GRADED' &&
+          a.teacherScore == null,
+      ) ?? false;
+
+    const totalMarks = Number(result.totalMarks) || Number(exam.totalMarks) || 100;
+    const totalEarned = Number((Number(result.totalMarksObtained) || 0).toFixed(2));
     const percentage =
       totalMarks > 0
         ? Math.min(100, Math.round((totalEarned / totalMarks) * 100))
-        : Math.round(result.accuracyScore);
-    const accuracy = Math.round(
-      result.cognitiveResult?.accuracy ?? result.accuracyScore,
-    );
+        : Math.round(result.accuracyScore || 0);
 
     const incorrectCount = Math.max(0, result.totalAnswered - result.totalCorrect);
-    const wrongDeduction = Number(exam.wrongDeduction ?? 0);
-    const totalWrongDeductions = Number((incorrectCount * wrongDeduction).toFixed(2));
+    const durationMins = Math.floor((result.totalTimeSpentSeconds || 0) / 60);
+    const durationSecs = (result.totalTimeSpentSeconds || 0) % 60;
+
+    if (hasPendingEssays) {
+      return (
+        <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 p-4 text-slate-100 sm:p-8">
+          <div className="w-full max-w-2xl space-y-6 rounded-3xl border border-purple-900/50 bg-slate-900/95 p-6 shadow-2xl backdrop-blur sm:p-8">
+            <div className="text-center space-y-3">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border-4 border-purple-500/40 bg-purple-950/70 text-3xl font-black text-purple-300">
+                ⏳
+              </div>
+              <h2 className="text-2xl font-black text-white">Written Assessment Submitted</h2>
+              <p className="text-sm text-slate-400">
+                {exam.title} · {exam.subject.name} ({exam.class.name})
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-purple-800/60 bg-purple-950/40 p-4 text-xs text-purple-200">
+              <div className="flex items-center gap-2">
+                <span className="text-base">📝</span>
+                <strong className="text-purple-300 font-bold text-sm">Under Academic Review &amp; Grading</strong>
+              </div>
+              <p className="mt-1.5 text-slate-300 leading-relaxed">
+                Your written essay responses have been securely submitted. Written assessments undergo teacher grading (with advisory AI scoring assistance). Your final score and teacher feedback will be available under <strong>My Results</strong> once grading is finalized.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <span className="block text-slate-500 uppercase tracking-wider text-[10px] font-bold">Questions</span>
+                <strong className="text-base text-slate-100">
+                  {result.totalAnswered} / {exam._count?.questions || result.totalAnswered} Answered
+                </strong>
+              </div>
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <span className="block text-slate-500 uppercase tracking-wider text-[10px] font-bold">Time Spent</span>
+                <strong className="text-base text-slate-100">
+                  {durationMins}m {durationSecs}s
+                </strong>
+              </div>
+              <div className="rounded-2xl border border-purple-900/60 bg-purple-950/50 p-3.5">
+                <span className="block text-purple-300 uppercase tracking-wider text-[10px] font-bold">Status</span>
+                <strong className="text-sm text-purple-200">⏳ Pending Grading</strong>
+              </div>
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
+                <span className="block text-slate-500 uppercase tracking-wider text-[10px] font-bold">Total Marks</span>
+                <strong className="text-base text-slate-100">{totalMarks} Marks</strong>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-800 pt-4">
+              <Link
+                href={`/results/${examId}/${attemptId}`}
+                className="inline-flex items-center justify-center rounded-xl border border-purple-800 bg-purple-950 px-4 py-2.5 text-xs font-bold text-purple-200 transition hover:bg-purple-900"
+              >
+                Review Submitted Answers →
+              </Link>
+              <Link
+                href="/take-exams"
+                className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-indigo-500"
+              >
+                Back to Available Exams
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 p-4 text-slate-100 sm:p-8">
-        <div className="w-full max-w-3xl space-y-6 rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl backdrop-blur sm:p-8">
+        <div className="w-full max-w-2xl space-y-6 rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl backdrop-blur sm:p-8">
           <div className="text-center space-y-2">
             <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border-4 border-indigo-500/40 bg-indigo-950/60 text-2xl font-black text-indigo-300">
               {percentage}%
@@ -753,56 +886,29 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
             </p>
           </div>
 
-          {/* Prominent Multi-Factor Score Breakdown */}
+          {/* Clean Academic Score Breakdown */}
           <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
             <div className="rounded-2xl border border-indigo-500/30 bg-indigo-950/40 p-3.5">
-              <span className="block text-indigo-300 uppercase tracking-wider text-[10px] font-bold">Knowledge Score</span>
+              <span className="block text-indigo-300 uppercase tracking-wider text-[10px] font-bold">Score Obtained</span>
               <strong className="text-lg text-indigo-200">
-                {parseFloat((Number(result.totalMarksObtained) || 0).toFixed(2))}
+                {totalEarned} / {totalMarks}
               </strong>
               <span className="block text-[10px] text-indigo-400/80 mt-0.5">
-                {result.totalCorrect} / {result.totalAnswered} correct
-              </span>
-            </div>
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-950/40 p-3.5">
-              <span className="block text-amber-300 uppercase tracking-wider text-[10px] font-bold">Speed Score</span>
-              <strong className="text-lg text-amber-300">
-                +{parseFloat((Number(result.totalSpeedBonus) || 0).toFixed(2))} pts
-              </strong>
-              <span className="block text-[10px] text-amber-400/80 mt-0.5">
-                Pacing &amp; speed engine
+                {percentage}% Score
               </span>
             </div>
             <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/40 p-3.5">
-              <span className="block text-emerald-300 uppercase tracking-wider text-[10px] font-bold">Final TCFA Score</span>
-              <strong className="text-lg text-emerald-300">
-                {totalEarned} / {totalMarks} ({percentage}%)
-              </strong>
+              <span className="block text-emerald-300 uppercase tracking-wider text-[10px] font-bold">Correct</span>
+              <strong className="text-lg text-emerald-300">{result.totalCorrect}</strong>
               <span className="block text-[10px] text-emerald-400/80 mt-0.5">
-                Knowledge + Speed
-              </span>
-            </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5">
-              <span className="block text-slate-400 uppercase tracking-wider text-[10px] font-bold">Accuracy</span>
-              <strong className="text-lg text-slate-100">{accuracy}%</strong>
-              <span className="block text-[10px] text-slate-500 mt-0.5">
-                {result.totalCorrect} correct
+                of {result.totalAnswered} answered
               </span>
             </div>
             <div className="rounded-2xl border border-rose-500/30 bg-rose-950/30 p-3.5">
-              <span className="block text-rose-300 uppercase tracking-wider text-[10px] font-bold">Incorrect Answers</span>
+              <span className="block text-rose-300 uppercase tracking-wider text-[10px] font-bold">Incorrect</span>
               <strong className="text-lg text-rose-300">{incorrectCount}</strong>
               <span className="block text-[10px] text-rose-400/80 mt-0.5">
-                wrong responses
-              </span>
-            </div>
-            <div className="rounded-2xl border border-rose-500/40 bg-rose-950/50 p-3.5">
-              <span className="block text-rose-300 uppercase tracking-wider text-[10px] font-bold">Wrong Deductions</span>
-              <strong className="text-lg text-rose-200">
-                {totalWrongDeductions > 0 ? `-${totalWrongDeductions}` : '0'}
-              </strong>
-              <span className="block text-[10px] text-rose-400/80 mt-0.5">
-                {wrongDeduction > 0 ? `-${wrongDeduction} / wrong` : 'No penalty'}
+                wrong answers
               </span>
             </div>
             <div className="rounded-2xl border border-amber-500/30 bg-amber-950/30 p-3.5">
@@ -810,15 +916,6 @@ export function ExamRunnerClient({ examId }: { examId: string }) {
               <strong className="text-lg text-amber-400">{result.totalTimeouts}</strong>
               <span className="block text-[10px] text-amber-400/80 mt-0.5">
                 unanswered
-              </span>
-            </div>
-            <div className="rounded-2xl border border-purple-500/30 bg-purple-950/40 p-3.5">
-              <span className="block text-purple-300 uppercase tracking-wider text-[10px] font-bold">Fluency Level</span>
-              <strong className="text-lg text-purple-200">
-                {result.cognitiveResult?.fluencyLevel ?? 'PROFICIENT'}
-              </strong>
-              <span className="block text-[10px] text-purple-400/80 mt-0.5">
-                CFI: {result.cognitiveResult ? `${Math.round(result.cognitiveResult.fluencyScore)} pts` : '—'}
               </span>
             </div>
           </div>

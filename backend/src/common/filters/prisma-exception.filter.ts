@@ -2,9 +2,8 @@ import {
   Catch,
   ExceptionFilter,
   ArgumentsHost,
-  BadRequestException,
-  NotFoundException,
-  ConflictException,
+  HttpException,
+  Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
 
@@ -21,15 +20,46 @@ const PRISMA_ERROR_MAP: Record<string, { status: number; message: string }> = {
   P2017: { status: 409, message: 'Record count mismatch' },
   P2018: { status: 404, message: 'Required connected record not found' },
   P2020: { status: 400, message: 'Value out of range for the field' },
+  P2021: {
+    status: 500,
+    message: 'Table does not exist in the database. Please run migrations.',
+  },
+  P2022: {
+    status: 500,
+    message: 'Column does not exist in the database. Please run migrations.',
+  },
   P2025: { status: 404, message: 'Record not found' },
 };
 
 @Catch()
 export class PrismaExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(PrismaExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
 
+    // 1. Handle standard NestJS HttpExceptions (BadRequest, Forbidden, Unauthorized, NotFound, etc.)
+    if (exception instanceof HttpException) {
+      const status = exception.getStatus();
+      const resp = exception.getResponse();
+      const message =
+        typeof resp === 'object' && resp !== null && 'message' in resp
+          ? (resp as { message: string | string[] }).message
+          : typeof resp === 'string'
+            ? resp
+            : exception.message;
+
+      response.status(status).json({
+        success: false,
+        statusCode: status,
+        message,
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+
+    // 2. Handle known Prisma database errors
     const prismaCode =
       (exception as { code?: string }).code ??
       (exception as { meta?: { constraint?: string } }).meta?.constraint;
@@ -41,7 +71,9 @@ export class PrismaExceptionFilter implements ExceptionFilter {
     ) {
       const mapped = PRISMA_ERROR_MAP[prismaCode];
       const status = mapped?.status ?? 500;
-      const message = mapped?.message ?? 'Database error';
+      const message =
+        mapped?.message ?? (exception.message || 'Database error');
+      this.logger.error(`Prisma [${prismaCode}] error: ${exception.message}`);
 
       response.status(status).json({
         success: false,
@@ -52,68 +84,34 @@ export class PrismaExceptionFilter implements ExceptionFilter {
       return;
     }
 
+    // 3. Handle database connection / initialization errors
     if (
       exception instanceof Error &&
       (exception.name === 'PrismaClientUnknownRequestError' ||
         exception.name === 'PrismaClientRustPanicError' ||
-        exception.name === 'PrismaClientInitializationError')
+        exception.name === 'PrismaClientInitializationError' ||
+        (exception as { code?: string }).code === 'ECONNREFUSED')
     ) {
-      response.status(500).json({
+      this.logger.error(`Database connection error: ${exception.message}`);
+      response.status(503).json({
         success: false,
-        statusCode: 500,
-        message: 'Database connection error',
+        statusCode: 503,
+        message:
+          'Database service is currently unavailable. Please check that the PostgreSQL server is running.',
         timestamp: new Date().toISOString(),
       });
       return;
     }
 
-    if (exception instanceof BadRequestException) {
-      const resp = exception.getResponse();
-      response.status(400).json(
-        typeof resp === 'string'
-          ? {
-              success: false,
-              statusCode: 400,
-              message: resp,
-              timestamp: new Date().toISOString(),
-            }
-          : {
-              success: false,
-              statusCode: 400,
-              ...resp,
-              timestamp: new Date().toISOString(),
-            },
-      );
-      return;
-    }
-
-    if (exception instanceof NotFoundException) {
-      response.status(404).json({
-        success: false,
-        statusCode: 404,
-        message: exception.message,
-        timestamp: new Date().toISOString(),
-      });
-      return;
-    }
-
-    if (exception instanceof ConflictException) {
-      response.status(409).json({
-        success: false,
-        statusCode: 409,
-        message: exception.message,
-        timestamp: new Date().toISOString(),
-      });
-      return;
-    }
+    // 4. Default unexpected server error
+    const errMessage =
+      exception instanceof Error ? exception.message : 'Internal server error';
+    this.logger.error(`Unhandled error: ${errMessage}`);
 
     response.status(500).json({
       success: false,
       statusCode: 500,
-      message:
-        exception instanceof Error
-          ? exception.message
-          : 'Internal server error',
+      message: errMessage,
       timestamp: new Date().toISOString(),
     });
   }

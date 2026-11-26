@@ -45,6 +45,17 @@ const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
     'student:manage',
     'exam:manage',
   ],
+  FORM_TEACHER: [
+    'exam:manage',
+    'question:manage',
+    'analytics:read',
+    'report:generate',
+    'student:read',
+    'result:read',
+    'attendance:manage',
+    'remark:manage',
+    'class:manage',
+  ],
   TEACHER: [
     'exam:manage',
     'question:manage',
@@ -59,6 +70,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
 const ROLE_NAMES: Record<RoleCode, string> = {
   SUPER_ADMIN: 'Super Administrator',
   SCHOOL_ADMIN: 'School Administrator',
+  FORM_TEACHER: 'Form Teacher',
   TEACHER: 'Teacher',
   STUDENT: 'Student',
 };

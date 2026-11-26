@@ -1,0 +1,264 @@
+{
+  "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js": {
+    "file": "assets/AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js",
+    "name": "AppLayout.vue_vue_type_script_setup_true_lang",
+    "imports": [
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/css/app.css": {
+    "file": "assets/app-BYQhN09l.css",
+    "src": "resources/css/app.css",
+    "isEntry": true
+  },
+  "resources/js/Pages/Academics/Classes/Index.vue": {
+    "file": "assets/Index-DIYQl6oV.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Academics/Classes/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Academics/Subjects/Index.vue": {
+    "file": "assets/Index-CcxeFhn1.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Academics/Subjects/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Admin/AiGrading/Index.vue": {
+    "file": "assets/Index-DeECEe4J.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/AiGrading/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js",
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Admin/AuditLogs/Index.vue": {
+    "file": "assets/Index-CR2Lz_ys.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/AuditLogs/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js",
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Admin/Dashboard.vue": {
+    "file": "assets/Dashboard-Xp8qaw3m.js",
+    "name": "Dashboard",
+    "src": "resources/js/Pages/Admin/Dashboard.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js",
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Admin/LiveExams/Index.vue": {
+    "file": "assets/Index-CYnMamXH.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/LiveExams/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js",
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Admin/Schools/Index.vue": {
+    "file": "assets/Index-CsReB48F.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/Schools/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Admin/SystemHealth/Index.vue": {
+    "file": "assets/Index--Y2yLSl1.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/SystemHealth/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js",
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Analytics/Index.vue": {
+    "file": "assets/Index-ONsm2q35.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Analytics/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Auth/Login.vue": {
+    "file": "assets/Login-PKa2XxZJ.js",
+    "name": "Login",
+    "src": "resources/js/Pages/Auth/Login.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Dashboard.vue": {
+    "file": "assets/Dashboard-CDExdLWV.js",
+    "name": "Dashboard",
+    "src": "resources/js/Pages/Dashboard.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Exams/Create.vue": {
+    "file": "assets/Create-CEYV-wdA.js",
+    "name": "Create",
+    "src": "resources/js/Pages/Exams/Create.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Exams/Index.vue": {
+    "file": "assets/Index-DmAq4Pxy.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Exams/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Exams/Result.vue": {
+    "file": "assets/Result-Bzan19yl.js",
+    "name": "Result",
+    "src": "resources/js/Pages/Exams/Result.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Exams/Take.vue": {
+    "file": "assets/Take-BGWJGiOM.js",
+    "name": "Take",
+    "src": "resources/js/Pages/Exams/Take.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Grading/Results.vue": {
+    "file": "assets/Results-okREBXq1.js",
+    "name": "Results",
+    "src": "resources/js/Pages/Grading/Results.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Grading/Review.vue": {
+    "file": "assets/Review-B-wiO2az.js",
+    "name": "Review",
+    "src": "resources/js/Pages/Grading/Review.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Learning/Materials/Index.vue": {
+    "file": "assets/Index-_Y856MNv.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Learning/Materials/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Questions/Index.vue": {
+    "file": "assets/Index-B1WHAdt0.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Questions/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Reports/TerminalReportCard.vue": {
+    "file": "assets/TerminalReportCard-C4ifhIlx.js",
+    "name": "TerminalReportCard",
+    "src": "resources/js/Pages/Reports/TerminalReportCard.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts"
+    ]
+  },
+  "resources/js/Pages/Students/Index.vue": {
+    "file": "assets/Index-X9wHAQgg.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Students/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/Pages/Teachers/Index.vue": {
+    "file": "assets/Index-BhvDtQr9.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Teachers/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.ts",
+      "_AppLayout.vue_vue_type_script_setup_true_lang-BN0T4Zvs.js"
+    ]
+  },
+  "resources/js/app.ts": {
+    "file": "assets/app-C2e5L2MZ.js",
+    "name": "app",
+    "src": "resources/js/app.ts",
+    "isEntry": true,
+    "dynamicImports": [
+      "resources/js/Pages/Academics/Classes/Index.vue",
+      "resources/js/Pages/Academics/Subjects/Index.vue",
+      "resources/js/Pages/Admin/AiGrading/Index.vue",
+      "resources/js/Pages/Admin/AuditLogs/Index.vue",
+      "resources/js/Pages/Admin/Dashboard.vue",
+      "resources/js/Pages/Admin/LiveExams/Index.vue",
+      "resources/js/Pages/Admin/Schools/Index.vue",
+      "resources/js/Pages/Admin/SystemHealth/Index.vue",
+      "resources/js/Pages/Analytics/Index.vue",
+      "resources/js/Pages/Auth/Login.vue",
+      "resources/js/Pages/Dashboard.vue",
+      "resources/js/Pages/Exams/Create.vue",
+      "resources/js/Pages/Exams/Index.vue",
+      "resources/js/Pages/Exams/Result.vue",
+      "resources/js/Pages/Exams/Take.vue",
+      "resources/js/Pages/Grading/Results.vue",
+      "resources/js/Pages/Grading/Review.vue",
+      "resources/js/Pages/Learning/Materials/Index.vue",
+      "resources/js/Pages/Questions/Index.vue",
+      "resources/js/Pages/Reports/TerminalReportCard.vue",
+      "resources/js/Pages/Students/Index.vue",
+      "resources/js/Pages/Teachers/Index.vue"
+    ],
+    "css": [
+      "assets/app-BYQhN09l.css"
+    ]
+  }
+}

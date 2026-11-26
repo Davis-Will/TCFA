@@ -196,13 +196,23 @@ export class ReportsService {
     query: ClassPerformanceReportQueryDto,
     actor: AuthenticatedUser,
   ) {
-    const schoolId =
+    let schoolId =
       actor.roleCode === RoleCode.SUPER_ADMIN
         ? (query.schoolId ?? actor.schoolId)
         : requireSchoolScope(actor);
 
+    if (!schoolId && actor.roleCode === RoleCode.SUPER_ADMIN) {
+      const defaultSchool = await this.prisma.school.findFirst({
+        where: { isActive: true },
+        select: { id: true },
+      });
+      schoolId = defaultSchool?.id ?? null;
+    }
+
     if (!schoolId) {
-      throw new BadRequestException('A schoolId is required for this report');
+      throw new BadRequestException(
+        'A schoolId is required for this report. Please select or create a school first.',
+      );
     }
 
     let teacherScope: TeacherScope | null = null;

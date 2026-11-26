@@ -13,6 +13,10 @@ export class AnswerDto {
   selectedAnswer?: AnswerKey | null;
 
   @IsOptional()
+  @IsString()
+  essayText?: string;
+
+  @IsOptional()
   @IsBoolean()
   timedOut?: boolean;
 }

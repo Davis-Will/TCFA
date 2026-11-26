@@ -24,6 +24,9 @@ import { InsightsModule } from './modules/insights/insights.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { FluencyConfigModule } from './modules/fluency-config/fluency-config.module';
 import { DeveloperModule } from './modules/developer/developer.module';
+import { GradingModule } from './modules/grading/grading.module';
+import { MaterialsModule } from './modules/materials/materials.module';
+import { AcademicPoliciesModule } from './modules/academic-policies/academic-policies.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
@@ -64,6 +67,9 @@ import { RolesService } from './modules/roles/roles.service';
     AuditModule,
     FluencyConfigModule,
     DeveloperModule,
+    GradingModule,
+    MaterialsModule,
+    AcademicPoliciesModule,
   ],
   providers: [
     RolesService,

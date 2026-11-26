@@ -1,7 +1,9 @@
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   MaxLength,
@@ -26,6 +28,10 @@ export class CreateClassDto {
   @IsString()
   @MaxLength(255)
   description?: string;
+
+  @IsOptional()
+  @IsString()
+  formTeacherId?: string;
 }
 
 export class UpdateClassDto {
@@ -44,6 +50,10 @@ export class UpdateClassDto {
   @IsString()
   @MaxLength(255)
   description?: string;
+
+  @IsOptional()
+  @IsString()
+  formTeacherId?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -101,4 +111,18 @@ export class QueryClassesDto {
   @IsOptional()
   @IsString()
   schoolId?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  limit?: number;
+
+  @IsOptional()
+  @IsString()
+  search?: string;
 }

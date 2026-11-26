@@ -48,6 +48,7 @@ interface SchoolOption {
 const ROLE_COLORS: Record<string, string> = {
   SUPER_ADMIN: 'purple',
   SCHOOL_ADMIN: 'indigo',
+  FORM_TEACHER: 'teal',
   TEACHER: 'amber',
   STUDENT: 'green',
 };
@@ -61,6 +62,7 @@ const STATUS_COLORS: Record<string, string> = {
 
 const CREATABLE_ROLES = [
   'SCHOOL_ADMIN',
+  'FORM_TEACHER',
   'TEACHER',
   'STUDENT',
 ];

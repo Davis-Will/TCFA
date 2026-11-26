@@ -51,7 +51,46 @@ export interface TeacherScope {
   classArmIds: string[];
 }
 
+export interface FormTeacherScope {
+  classIds: string[];
+  classArmIds: string[];
+}
+
 const TEACHER_ROLES: RoleCode[] = [RoleCode.TEACHER];
+
+/**
+ * Resolves the classes/arms a form teacher is assigned to coordinate.
+ */
+export async function resolveFormTeacherScope(
+  prisma: PrismaService,
+  actor: AuthenticatedUser,
+): Promise<FormTeacherScope | null> {
+  if (actor.roleCode !== RoleCode.FORM_TEACHER || !actor.schoolId) {
+    return null;
+  }
+
+  const [classes, arms] = await Promise.all([
+    prisma.class.findMany({
+      where: {
+        formTeacherId: actor.id,
+        schoolId: actor.schoolId,
+        isActive: true,
+      },
+      select: { id: true },
+    }),
+    prisma.classArm.findMany({
+      where: { classTeacherId: actor.id, isActive: true },
+      select: { id: true, classId: true },
+    }),
+  ]);
+
+  const classIds = [
+    ...new Set([...classes.map((c) => c.id), ...arms.map((a) => a.classId)]),
+  ];
+  const classArmIds = [...new Set(arms.map((a) => a.id))];
+
+  return { classIds, classArmIds };
+}
 
 /**
  * Resolves the subjects/classes/arms a teacher is assigned to teach.
@@ -89,6 +128,7 @@ export async function resolveTeacherScope(
  * - SUPER_ADMIN: no restriction (null)
  * - school staff: schoolId = actor.schoolId
  * - TEACHER: schoolId + subject/class from their assignments
+ * - FORM_TEACHER: schoolId + classes from their form teacher assignment
  */
 export async function resolveAccessFilter(
   prisma: PrismaService,
@@ -110,6 +150,13 @@ export async function resolveAccessFilter(
       base['classId'] = { in: scope.classIds };
     } else {
       base['subjectId'] = { in: [] };
+      base['classId'] = { in: [] };
+    }
+  } else if (actor.roleCode === RoleCode.FORM_TEACHER) {
+    const scope = await resolveFormTeacherScope(prisma, actor);
+    if (scope) {
+      base['classId'] = { in: scope.classIds };
+    } else {
       base['classId'] = { in: [] };
     }
   }
@@ -168,6 +215,15 @@ export async function assertExamAccess(
     throw new NotFoundException('Exam not found');
   }
   if (actor.roleCode === RoleCode.SCHOOL_ADMIN) return;
+  if (actor.roleCode === RoleCode.FORM_TEACHER) {
+    const scope = await resolveFormTeacherScope(prisma, actor);
+    if (!scope || !scope.classIds.includes(exam.classId)) {
+      throw new ForbiddenException(
+        'You do not have access to exams for this class',
+      );
+    }
+    return;
+  }
   if (actor.roleCode === RoleCode.TEACHER) {
     const scope = await resolveTeacherScope(prisma, actor);
     if (!scope || !scope.subjectIds.includes(exam.subjectId)) {
@@ -197,6 +253,7 @@ export async function assertExamAccess(
  * Asserts that the actor may access student personal records (profile, analytics, results, history).
  * - SUPER_ADMIN: unrestricted access
  * - SCHOOL_ADMIN: access within assigned school
+ * - FORM_TEACHER: access within assigned class
  * - TEACHER: access within assigned classes
  * - STUDENT: access ONLY to their own record
  */
@@ -229,6 +286,17 @@ export async function assertStudentAccess(
 
   if (actor.roleCode === RoleCode.SCHOOL_ADMIN) {
     if (!actor.schoolId || actor.schoolId !== student.schoolId) {
+      throw new NotFoundException('Student record not found');
+    }
+    return;
+  }
+
+  if (actor.roleCode === RoleCode.FORM_TEACHER) {
+    if (!actor.schoolId || actor.schoolId !== student.schoolId) {
+      throw new NotFoundException('Student record not found');
+    }
+    const scope = await resolveFormTeacherScope(prisma, actor);
+    if (!scope || !scope.classIds.includes(student.classId)) {
       throw new NotFoundException('Student record not found');
     }
     return;

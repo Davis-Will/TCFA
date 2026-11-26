@@ -7,6 +7,8 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   AcademicSessionStatus,
+  AssessmentScoringMode,
+  AssessmentType,
   AttemptStatus,
   ExamStatus,
   FluencyConfigStatus,
@@ -38,14 +40,33 @@ export class ExamsService {
   ) {}
 
   async create(dto: CreateExamDto, actor: AuthenticatedUser) {
-    const schoolId =
-      actor.roleCode === RoleCode.SUPER_ADMIN
-        ? (dto.schoolId ??
-          actor.schoolId ??
-          (() => {
-            throw new BadRequestException('schoolId is required');
-          })())
-        : requireSchoolScope(actor);
+    let schoolId: string | null = null;
+    if (actor.roleCode === RoleCode.SUPER_ADMIN) {
+      schoolId = dto.schoolId ?? actor.schoolId ?? null;
+      if (!schoolId && dto.classId) {
+        const targetClass = await this.prisma.class.findUnique({
+          where: { id: dto.classId },
+          select: { schoolId: true },
+        });
+        if (targetClass?.schoolId) {
+          schoolId = targetClass.schoolId;
+        }
+      }
+      if (!schoolId && dto.subjectId) {
+        const targetSubject = await this.prisma.subject.findUnique({
+          where: { id: dto.subjectId },
+          select: { schoolId: true },
+        });
+        if (targetSubject?.schoolId) {
+          schoolId = targetSubject.schoolId;
+        }
+      }
+      if (!schoolId) {
+        throw new BadRequestException('schoolId is required');
+      }
+    } else {
+      schoolId = requireSchoolScope(actor);
+    }
 
     const subject = await this.prisma.subject.findFirst({
       where: { id: dto.subjectId, schoolId },
@@ -72,7 +93,10 @@ export class ExamsService {
       }
     }
 
-    if (actor.roleCode === RoleCode.TEACHER) {
+    if (
+      actor.roleCode === RoleCode.TEACHER ||
+      actor.roleCode === RoleCode.FORM_TEACHER
+    ) {
       await this.assertTeacherCoverage(actor.id, dto.subjectId, cls.id, armId);
     }
 
@@ -118,6 +142,12 @@ export class ExamsService {
         termId: term.id,
         title: dto.title,
         description: dto.description,
+        instructions: dto.instructions,
+        assessmentType: dto.assessmentType ?? AssessmentType.EXAMINATION,
+        scoringMode: dto.scoringMode ?? AssessmentScoringMode.TCFA_COGNITIVE,
+        assessmentWeight: dto.assessmentWeight,
+        allowLateSubmission: dto.allowLateSubmission ?? false,
+        isLocked: dto.isLocked ?? false,
         examDate: dto.examDate
           ? new Date(dto.examDate)
           : dto.startTime
@@ -245,10 +275,14 @@ export class ExamsService {
         ? query.schoolId
         : undefined;
 
-    await this.autoActivateScheduledExams(scope ?? schoolId);
+    try {
+      await this.autoActivateScheduledExams(scope ?? schoolId);
+    } catch {
+      // Background activation should never fail findAll
+    }
 
-    const page = query.page ?? 1;
-    const limit = Math.min(query.limit ?? 20, 100);
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
     const classId =
       query.classId && query.classId !== 'undefined' && query.classId !== 'null'
         ? query.classId
@@ -323,9 +357,34 @@ export class ExamsService {
     if (classId) where['classId'] = classId;
     if (subjectId) where['subjectId'] = subjectId;
     if (termId) where['termId'] = termId;
-    if (query.status) where['status'] = query.status;
-    if (query.search) {
-      where['title'] = { contains: query.search, mode: 'insensitive' };
+    if (
+      query.status &&
+      query.status !== ('undefined' as unknown) &&
+      query.status !== ('null' as unknown)
+    ) {
+      where['status'] = query.status;
+    }
+    if (
+      query.assessmentType &&
+      query.assessmentType !== ('undefined' as unknown) &&
+      query.assessmentType !== ('null' as unknown)
+    ) {
+      where['assessmentType'] = query.assessmentType;
+    }
+    if (
+      query.scoringMode &&
+      query.scoringMode !== ('undefined' as unknown) &&
+      query.scoringMode !== ('null' as unknown)
+    ) {
+      where['scoringMode'] = query.scoringMode;
+    }
+    if (
+      query.search &&
+      query.search.trim().length > 0 &&
+      query.search !== 'undefined' &&
+      query.search !== 'null'
+    ) {
+      where['title'] = { contains: query.search.trim(), mode: 'insensitive' };
     }
 
     const [total, exams] = await this.prisma.$transaction([
@@ -358,7 +417,7 @@ export class ExamsService {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.ceil(total / limit) || 1,
       },
     };
   }
@@ -521,6 +580,18 @@ export class ExamsService {
     const data: Prisma.ExamUpdateInput = {
       ...(dto.title !== undefined && { title: dto.title }),
       ...(dto.description !== undefined && { description: dto.description }),
+      ...(dto.instructions !== undefined && { instructions: dto.instructions }),
+      ...(dto.assessmentType !== undefined && {
+        assessmentType: dto.assessmentType,
+      }),
+      ...(dto.scoringMode !== undefined && { scoringMode: dto.scoringMode }),
+      ...(dto.assessmentWeight !== undefined && {
+        assessmentWeight: dto.assessmentWeight,
+      }),
+      ...(dto.allowLateSubmission !== undefined && {
+        allowLateSubmission: dto.allowLateSubmission,
+      }),
+      ...(dto.isLocked !== undefined && { isLocked: dto.isLocked }),
       ...(dto.examDate !== undefined && {
         examDate: dto.examDate ? new Date(dto.examDate) : null,
       }),
@@ -630,10 +701,11 @@ export class ExamsService {
       const correctScore = dto.correctScore ?? exam.correctScore ?? 1;
       const durationSeconds =
         dto.durationSeconds ?? exam.durationSeconds ?? 1800;
-      const totalMarks = questions.reduce(
-        (sum, q) => sum + Number(q.marks || 1) * Number(correctScore),
-        0,
-      );
+      const totalMarks = questions.reduce((sum, q) => {
+        const qMark = Number(q.marks);
+        if (qMark && qMark !== 1) return sum + qMark;
+        return sum + Number(correctScore ?? qMark ?? 1);
+      }, 0);
       const perQuestionTimeSeconds =
         count > 0
           ? Math.max(5, Math.round(durationSeconds / count))
@@ -657,60 +729,76 @@ export class ExamsService {
   }
 
   private async autoActivateScheduledExams(schoolId?: string) {
-    const now = new Date();
-    // 1. Auto-publish/start DRAFT or SCHEDULED exams whose examDate/startTime <= now and have at least 1 question
-    const draftExams = await this.prisma.exam.findMany({
-      where: {
-        status: { in: [ExamStatus.DRAFT, ExamStatus.SCHEDULED] },
-        ...(schoolId ? { schoolId } : {}),
-        OR: [{ examDate: { lte: now } }, { startTime: { lte: now } }],
-        questions: { some: { isActive: true } },
-      },
-      select: { id: true, startTime: true, endTime: true },
-    });
-
-    for (const exam of draftExams) {
-      const isLiveTime = Boolean(exam.startTime && exam.startTime <= now);
-      await this.prisma.exam.update({
-        where: { id: exam.id },
-        data: {
-          status: isLiveTime ? ExamStatus.LIVE : ExamStatus.PUBLISHED,
+    try {
+      const now = new Date();
+      // 1. Auto-publish/start SCHEDULED exams whose examDate/startTime <= now and have at least 1 question
+      const scheduledExams = await this.prisma.exam.findMany({
+        where: {
+          status: ExamStatus.SCHEDULED,
+          ...(schoolId ? { schoolId } : {}),
+          OR: [{ examDate: { lte: now } }, { startTime: { lte: now } }],
+          questions: { some: { isActive: true } },
         },
+        select: { id: true, startTime: true, endTime: true },
       });
-    }
 
-    // 2. Auto-start PUBLISHED exams whose startTime <= now
-    const publishedExams = await this.prisma.exam.findMany({
-      where: {
-        status: ExamStatus.PUBLISHED,
-        ...(schoolId ? { schoolId } : {}),
-        startTime: { lte: now },
-      },
-      select: { id: true },
-    });
+      for (const exam of scheduledExams) {
+        try {
+          const isLiveTime = Boolean(exam.startTime && exam.startTime <= now);
+          await this.prisma.exam.update({
+            where: { id: exam.id },
+            data: {
+              status: isLiveTime ? ExamStatus.LIVE : ExamStatus.PUBLISHED,
+            },
+          });
+        } catch {
+          // ignore individual update errors
+        }
+      }
 
-    for (const exam of publishedExams) {
-      await this.prisma.exam.update({
-        where: { id: exam.id },
-        data: { status: ExamStatus.LIVE },
+      // 2. Auto-start PUBLISHED exams whose startTime <= now
+      const publishedExams = await this.prisma.exam.findMany({
+        where: {
+          status: ExamStatus.PUBLISHED,
+          ...(schoolId ? { schoolId } : {}),
+          startTime: { lte: now },
+        },
+        select: { id: true },
       });
-    }
 
-    // 3. Auto-complete LIVE exams whose endTime <= now
-    const expiredLiveExams = await this.prisma.exam.findMany({
-      where: {
-        status: ExamStatus.LIVE,
-        ...(schoolId ? { schoolId } : {}),
-        endTime: { lte: now },
-      },
-      select: { id: true },
-    });
+      for (const exam of publishedExams) {
+        try {
+          await this.prisma.exam.update({
+            where: { id: exam.id },
+            data: { status: ExamStatus.LIVE },
+          });
+        } catch {
+          // ignore
+        }
+      }
 
-    for (const exam of expiredLiveExams) {
-      await this.prisma.exam.update({
-        where: { id: exam.id },
-        data: { status: ExamStatus.COMPLETED },
+      // 3. Auto-complete LIVE exams whose endTime <= now
+      const expiredLiveExams = await this.prisma.exam.findMany({
+        where: {
+          status: ExamStatus.LIVE,
+          ...(schoolId ? { schoolId } : {}),
+          endTime: { lte: now },
+        },
+        select: { id: true },
       });
+
+      for (const exam of expiredLiveExams) {
+        try {
+          await this.prisma.exam.update({
+            where: { id: exam.id },
+            data: { status: ExamStatus.COMPLETED },
+          });
+        } catch {
+          // ignore
+        }
+      }
+    } catch {
+      // Background auto activation should never throw
     }
   }
 
@@ -1057,8 +1145,17 @@ export class ExamsService {
       throw new NotFoundException('Exam not found');
     }
     if (actor.roleCode === RoleCode.SCHOOL_ADMIN) return;
-    if (actor.roleCode === RoleCode.TEACHER) {
+    if (
+      actor.roleCode === RoleCode.TEACHER ||
+      actor.roleCode === RoleCode.FORM_TEACHER
+    ) {
       if (exam.teacherId === actor.id) return;
+      if (actor.roleCode === RoleCode.FORM_TEACHER) {
+        const cls = await this.prisma.class.findFirst({
+          where: { id: exam.classId, formTeacherId: actor.id },
+        });
+        if (cls) return;
+      }
       await this.assertTeacherCoverage(
         actor.id,
         exam.subjectId,

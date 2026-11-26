@@ -41,10 +41,11 @@ export function AvailableExamsClient() {
     apiFetch<AvailableExam[]>('exams/mine')
       .then((data) => {
         const now = Date.now();
+        const items = Array.isArray(data) ? data : [];
         setExams(
-          data.filter((exam) => {
-            if (!TAKABLE_STATUSES.includes(exam.status)) return false;
-            if (exam.attempts.length > 0) return false;
+          items.filter((exam) => {
+            if (!exam || !TAKABLE_STATUSES.includes(exam.status)) return false;
+            if (Array.isArray(exam.attempts) && exam.attempts.length > 0) return false;
             if (exam.startTime && new Date(exam.startTime).getTime() > now)
               return false;
             if (exam.endTime && new Date(exam.endTime).getTime() < now)

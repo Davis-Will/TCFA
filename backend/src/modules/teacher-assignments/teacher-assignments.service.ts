@@ -24,7 +24,7 @@ export class TeacherAssignmentsService {
     const teacher = await this.prisma.user.findFirst({
       where: {
         id: dto.teacherId,
-        role: { code: RoleCode.TEACHER },
+        role: { code: { in: [RoleCode.TEACHER, RoleCode.FORM_TEACHER] } },
         ...(schoolScope ? { schoolId: schoolScope } : {}),
       },
       select: { id: true, schoolId: true },
